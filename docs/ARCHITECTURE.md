@@ -1,0 +1,48 @@
+# Architecture
+
+```
+capture.py --frame--> eyes.py --facts--> state.py (Match) --text--> brain.py --JSON--> overlay.py
+ screen/video          exact matching      history, events           llama.cpp on        click-through
+                                                                     127.0.0.1:8091      window
+                       knowledge.py + data/ --line-ups, items, timers--^      recorder.py saves everything
+```
+
+## Threads (`coach.py`)
+
+| Thread | Does | Speed |
+|---|---|---|
+| `watch` | grabs frames, finds deaths, health, towers, minimap heroes, items; raises triggers | up to 10 per second, capped near half a core |
+| `react` | asks the model to read HUD numbers (every 4 s) and make a call (every 9 s, or at once on a trigger) | model slot 1 |
+| `think` | asks for the full strategy (every 75 s, after deaths and towers, or on request) | model slot 2 |
+| Qt main | draws `coach.view()` five times a second; never waits for the model | |
+
+Triggers: a death, the player's respawn, a tower falling, or losing 30% health in two seconds.
+
+## How a fact gets in
+
+- **Heroes**: top-bar portraits against Valve's art. Needs a score above 0.74 and a 0.1 lead, twice in a row.
+- **Deaths**: greyed portrait, three looks in a row. Unrecognised heroes still count as alive.
+- **Items**: matched across the inventory area, because it moves with ability count.
+- **Towers**: green and red squares at known minimap positions; also gives our side and the minimap size. A tower is gone only after
+  8 seconds, since heroes cover the icons.
+- **Map positions**: icons of drafted heroes only. An enemy not visible is "MISSING n s, last seen near ...".
+- **Numbers and own hero**: read by the model from one packed picture. Jumps in the clock must be read twice; own hero needs two votes.
+
+## How advice gets out
+
+1. The system prompt holds the rules, patch facts and both line-ups with how each hero wins and is beaten. It stays the same during a
+   match, so the model server can reuse its work.
+2. The question holds the facts, the current plan, recent calls and what just changed, plus the screen and minimap.
+3. **Every answer field is explained in the prompt.** The model never sees the schema; unexplained fields came back as nonsense. A test checks this.
+4. Enemies and items are limited to real options. An answer naming a hero from another match is retried once, then dropped.
+5. Calls that repeat the last two are not shown. Advice dims after 25 s and disappears after 60 s.
+6. The match review may only discuss moments the app recorded (`Match.moments`). With none, there is no review.
+
+## Coordinates
+
+Frames are scaled to 1080 high. The HUD is positioned from the screen centre, the minimap from the bottom left. Our own window is
+painted over in frames, so the coach doesn't read itself.
+
+## Not supported yet
+
+Minimap on the right, minimap without hero icons, languages other than English hero names, Turbo timings, exclusive fullscreen.

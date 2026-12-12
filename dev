@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Developer commands for Mac/Linux. Everything installs inside this folder. Windows: setup.bat, start.bat.
+set -euo pipefail
+cd "$(dirname "$0")"
+export UV_PYTHON_INSTALL_DIR="$PWD/.tools/python" UV_CACHE_DIR="$PWD/.tools/cache"
+UV="$PWD/.tools/uv"
+if [ ! -x "$UV" ]; then
+  mkdir -p .tools
+  curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$PWD/.tools" UV_NO_MODIFY_PATH=1 sh
+fi
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  check) "$UV" run -q python scripts/check.py ;;
+  test)  "$UV" run -q pytest "$@" ;;
+  help)  sed -n '/^## Commands/,/^## Layout/p' CLAUDE.md | sed '1d;$d' ;;
+  *)     "$UV" run -q dotaflow "$cmd" "$@" ;;
+esac
