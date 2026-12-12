@@ -41,7 +41,10 @@ def start_server(cfg, brain):
         raise SystemExit("The model is not installed yet. Windows: setup.bat   Mac: ./dev setup")
     print("Loading the model (up to a minute the first time)")
     if not server.start(brain):
-        raise SystemExit("The model server did not start. See runtime/server.log")
+        lines = (config.RUNTIME / "server.log").read_text(encoding="utf-8", errors="replace").splitlines()
+        raise SystemExit(
+            "\n".join(["The model server did not start. The last lines of runtime/server.log:", *lines[-15:]])
+        )
     return server
 
 

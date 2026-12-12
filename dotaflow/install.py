@@ -203,8 +203,11 @@ def installed_server(size):
     if not chosen.exists():
         return None
     folder = RUNTIME / f"{LLAMA}-{chosen.read_text().strip()}"
-    models = sorted((RUNTIME / "models" / size).glob("*.gguf"))
-    if not folder.exists() or len(models) != 2:
+    files = list((RUNTIME / "models" / size).glob("*.gguf"))
+    # Tell them apart by name. Sorting gives a different order on Windows than on a Mac.
+    vision = [f for f in files if "mmproj" in f.name]
+    model = [f for f in files if "mmproj" not in f.name]
+    if not folder.exists() or not vision or not model:
         return None
     exe = next(p for p in folder.rglob("llama-server*") if p.suffix in ("", ".exe") and p.is_file())
-    return Server(exe, *models)
+    return Server(exe, model[0], vision[0])

@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from dotaflow import install
+from dotaflow.overlay import HOTKEYS, listen_hotkeys  # imported before any test pretends to be Windows
 
 
 @pytest.fixture
@@ -42,8 +43,6 @@ def test_captures_only_the_dota_window_and_only_in_front(windows):
 
 
 def test_hotkeys(windows):
-    from dotaflow.overlay import HOTKEYS, listen_hotkeys
-
     messages = [(0x0312, 1), (0x0312, 2)]
 
     def get(ref, *_):
@@ -89,3 +88,20 @@ def test_wrong_checksum_is_never_kept(monkeypatch, tmp_path):
     with pytest.raises(SystemExit):
         install.fetch("https://example.test/f", tmp_path / "f", "0" * 64)
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_start_tells_model_and_vision_files_apart_in_any_order(monkeypatch, tmp_path, order):
+    monkeypatch.setattr(install, "RUNTIME", tmp_path)
+    names = ["Qwen3.5-9B-UD-Q4_K_XL.gguf", "mmproj-F16.gguf"]
+    build, models = tmp_path / f"{install.LLAMA}-vulkan", tmp_path / "models" / "9b"
+    build.mkdir()
+    models.mkdir(parents=True)
+    (tmp_path / "build.txt").write_text("vulkan")
+    (build / "llama-server.exe").touch()
+    for n in names:
+        (models / n).touch()
+    real = type(tmp_path).glob
+    monkeypatch.setattr(type(tmp_path), "glob", lambda self, p, **kw: sorted(real(self, p, **kw), reverse=order < 0))
+    cmd = install.installed_server("9b").cmd
+    assert cmd[cmd.index("-m") + 1].endswith(names[0]) and cmd[cmd.index("--mmproj") + 1].endswith(names[1])

@@ -9,7 +9,7 @@ Updated 2026-12-11. Patch 7.42a.
 - Vision on 5 labelled frames: heroes 50/50, deaths 50/50, numbers 75/75, items 21/22 (one missing, none wrong).
 - Current-patch screenshots: both sides' towers, our side, minimap hero icon, nothing triggered on menus.
 - Full loop on a still frame: start, calls, plan, match review, shutdown. Overlay rendered and looked at.
-- `./dev check`: 46 tests.
+- `./dev check`: 48 tests.
 
 ## Not tested: be honest about these
 
