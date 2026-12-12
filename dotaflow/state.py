@@ -6,6 +6,7 @@ import time
 from collections import Counter, deque
 
 from .eyes import TOWERS, place_name
+from .trace import step
 
 
 def mmss(s):
@@ -31,7 +32,7 @@ class Match:
         self.heroes = [None] * 10
         self.dead = [False] * 10
         self._dead_count = [0] * 10
-        self.me_votes = Counter()
+        self.me_votes, self.name_read = Counter(), None
         self.me_override = None
         self.map_side = None
         self.standing = {s: set(t) for s, t in TOWERS.items()}
@@ -45,7 +46,7 @@ class Match:
         self.events, self.samples = deque(maxlen=200), []
         self.triggers = []
         self.deaths = []  # (clock, what the situation was), for the review
-        self.calls = deque(maxlen=12)
+        self.calls = deque(maxlen=40)
         self.plan = None
 
     # ---------- identity ----------
@@ -53,8 +54,9 @@ class Match:
     def me(self):
         if self.me_override:
             return self.me_override
+        # The most-read name wins, so clicking on another hero for a moment does no harm.
         top = self.me_votes.most_common(1)
-        return top[0][0] if top and top[0][1] >= 2 else None
+        return top[0][0] if top else None
 
     @property
     def side(self):
@@ -72,7 +74,41 @@ class Match:
         return hero in self.heroes and self.dead[self.heroes.index(hero)]
 
     def ready(self):
-        return bool(self.me and self.side and len(self.team(False)) >= 1)
+        return not self.missing()
+
+    def missing(self):
+        """What the coach still needs before it can give advice, in words for the player."""
+        out = []
+        if not self.me:
+            seen = f'last name read: "{self.name_read}"' if self.name_read else "no hero name read yet"
+            out.append(f"your hero ({seen}). Click your hero, or press Ctrl+Alt+N")
+        elif not self.side:
+            out.append(
+                f"your side: {self.kb.name(self.me)} is not recognised in the top bar and the minimap is unreadable"
+            )
+        elif not self.team(False):
+            out.append("at least one enemy hero in the top bar")
+        return out
+
+    def place_me(self):
+        """Our hero was read by name but not recognised in the top bar: fill the gap if only one fits."""
+        if self.me and self.me not in self.heroes and self.map_side:
+            first = 0 if self.map_side == "Radiant" else 5
+            gaps = [i for i in range(first, first + 5) if not self.heroes[i]]
+            if len(gaps) == 1:
+                self.heroes[gaps[0]] = self.me
+                step("STATE", f"{self.kb.name(self.me)} must be the unrecognised portrait in slot {gaps[0] + 1}")
+
+    def next_hero(self):
+        """The player corrects us: step through the heroes in this match."""
+        with self.lock:
+            options = [h for h in self.heroes if h]
+            if options:
+                i = options.index(self.me) + 1 if self.me in options else 0
+                self.me_override = options[i % len(options)]
+                self.plan = None
+                self.calls.clear()
+            return self.me_override
 
     # ---------- updates ----------
     def clock(self, now=None):
@@ -84,6 +120,7 @@ class Match:
         with self.lock:
             c = self.clock()
             self.events.append((c, text))
+            step("STATE", text + (" -> asking for a new call" if trigger else ""))
             if trigger:
                 self.triggers.append(text)
 
@@ -141,14 +178,22 @@ class Match:
                 if old is None or abs(c - old) < 20 or abs(c - self.read.get("_jump", 1e9)) < 20:
                     self._clock = (c, now)
                 self.read["_jump"] = c
-            if r.get("hero") in self.heroes:
-                self.me_votes[r["hero"]] += 1
+            self.name_read = r.get("name_read") or self.name_read
+            hero = r.get("hero")
+            # A special portrait (arcana, persona) can hide our own hero in the top bar. Trust the printed name then.
+            if hero and (hero in self.heroes or None in self.heroes):
+                before = self.me
+                self.me_votes[hero] += 1
+                if before and self.me != before:
+                    self.plan = None  # it was made for the wrong hero
             for k, hi in (("gold", 99999), ("level", 30), ("kills", 99), ("deaths", 99), ("assists", 99)):
                 if isinstance(r.get(k), int) and 0 <= r[k] <= hi:
                     self.read[k] = r[k]
-            for k in ("last_hits", "denies", "score_radiant", "score_dire", "hp", "hp_max", "mana", "mana_max", "tp"):
+            for k in ("last_hits", "denies", "score_radiant", "score_dire", "hp", "hp_max", "mana", "mana_max"):
                 if isinstance(r.get(k), int) and r[k] >= 0:
                     self.read[k] = r[k]
+            if isinstance(r.get("tp"), int) and 0 <= r["tp"] <= 9:  # more than that is the cooldown, not the count
+                self.read["tp"] = r["tp"]
             c = self.clock(now)
             if c is not None and c > 0 and (not self.samples or c - self.samples[-1]["clock"] >= 60):
                 keys = ("level", "last_hits", "deaths", "gold")

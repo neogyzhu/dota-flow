@@ -1,5 +1,4 @@
 import argparse
-import logging
 import signal
 import sys
 import threading
@@ -7,7 +6,8 @@ import time
 
 import cv2
 
-from . import config
+from . import config, trace
+from .trace import step
 
 NOTICE = """
 BEFORE YOU PLAY WITH THIS
@@ -39,7 +39,7 @@ def start_server(cfg, brain):
     server = installed_server(pick_model(cfg["brain"]["model"]))
     if server is None:
         raise SystemExit("The model is not installed yet. Windows: setup.bat   Mac: ./dev setup")
-    print("Loading the model (up to a minute the first time)")
+    step("START", f"loading the {server.size} model (up to a minute the first time)")
     if not server.start(brain):
         lines = (config.RUNTIME / "server.log").read_text(encoding="utf-8", errors="replace").splitlines()
         raise SystemExit(
@@ -105,8 +105,15 @@ def play(args, cfg):
             accepted.write_text(time.ctime())
     kb, brain = make_brain(cfg)
     source = FileSource(args.path, args.hold) if demo else ScreenSource()
+    hero = None
+    if args.hero:
+        hero = brain.match_name(args.hero, list(kb.heroes))
+        if not hero:
+            raise SystemExit(f"I don't know a hero called {args.hero!r}")
+    step("START", f"model setting: {cfg['brain']['model']}, knowledge for patch {kb.timers['patch']}")
     server = start_server(cfg, brain)
-    coach = Coach(cfg, kb, source, brain, Recorder(cfg["record"]["enabled"] and not demo))
+    step("START", "the model is ready")
+    coach = Coach(cfg, kb, source, brain, Recorder(cfg["record"]["enabled"] and not demo), hero)
     try:
         if demo and args.headless:
             return headless(coach)
@@ -138,7 +145,7 @@ def play(args, cfg):
             timer.timeout.connect(show)
             timer.start(100)
             viewer.show()
-        print("Running. Ctrl+Alt+ H hide, C compact, P new plan, G good call, B bad call, Q quit")
+        step("START", "running. Ctrl+Alt+ N wrong hero, H hide, C compact, P new plan, G good, B bad, Q quit")
         app.exec()
     finally:
         coach.stop.set()
@@ -147,21 +154,10 @@ def play(args, cfg):
 
 
 def headless(coach):
-    """Print the coach's output instead of drawing it. For tests on machines without a screen."""
+    """Only the terminal log, no window. For tests on machines without a screen."""
     coach.start()
-    call = plan = None
     while coach.status != "Recording finished":
         time.sleep(0.2)
-        v = coach.view()
-        if v["call"] and v["call"] is not call:
-            call = v["call"]
-            print(
-                f"[{v['clock']}] {v['numbers']} {call['danger'].upper()}: {call['call']} | {call['why']} {v['ms']}",
-                flush=True,
-            )
-        if v["plan"] and v["plan"] is not plan:
-            plan = v["plan"]
-            print(f"[{v['clock']}] PLAN: {plan['win_condition']} -> {plan['route']}", flush=True)
     if coach.review:
         print("REVIEW:", coach.review)
 
@@ -216,19 +212,18 @@ def shot(args, cfg):
 
 
 def main():
-    logging.basicConfig(
-        filename=config.ROOT / "dotaflow.log", level=logging.INFO, format="%(asctime)s %(threadName)s %(message)s"
-    )
-    logging.getLogger("httpx").setLevel(logging.WARNING)
     p = argparse.ArgumentParser(prog="dotaflow")
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("run", help="coach a live match")
+    run = sub.add_parser("run", help="coach a live match, or a replay in the Dota client")
     a = sub.add_parser("setup", help="download the model, runtime and Dota data")
     a.add_argument("--refresh", action="store_true", help="download art and data again, for a new patch")
     a = sub.add_parser("demo", help="coach a recorded video or a folder of screenshots")
     a.add_argument("path")
     a.add_argument("--hold", type=float, default=40, help="seconds to show each image")
     a.add_argument("--headless", action="store_true")
+    for x in (run, a):
+        x.add_argument("--hero", help='your hero, if it isn\'t found by itself, for example --hero "faceless void"')
+        x.add_argument("--everything", action="store_true", help="also show the full questions sent to the model")
     a = sub.add_parser("eval", help="score vision and print advice on test frames")
     a.add_argument("--quick", action="store_true", help="vision only")
     a = sub.add_parser("calibrate", help="show what the vision layer finds on a screenshot")
@@ -240,6 +235,7 @@ def main():
     args = p.parse_args()
     cfg = config.load()
     cfg["brain"]["model"] = args.model or cfg["brain"]["model"]
+    trace.setup(getattr(args, "everything", False) or cfg.get("debug", {}).get("everything", False))
     commands = {"run": play, "demo": play, "setup": setup, "eval": evaluate, "calibrate": calibrate, "shot": shot}
     commands[args.command](args, cfg)
 

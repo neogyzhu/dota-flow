@@ -110,6 +110,7 @@ class Eyes:
                 if t.std() > 8:
                     self.items[p.stem, w] = t
         self.map_scale = None
+        self.guesses = []  # (best guess, score, lead) per portrait, to explain a miss
 
     # ---------- top bar ----------
     def _slots(self, f):
@@ -120,10 +121,11 @@ class Eyes:
 
     def heroes(self, f):
         """Ten names (or None when unsure). Slots 0-4 are Radiant, 5-9 Dire."""
-        out = []
+        out, self.guesses = [], []
         for _, patch in self._slots(f):
             g = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
             if g.std() < 8:
+                self.guesses.append(("empty", 0.0, 0.0))
                 out.append(None)
                 continue
             r = sorted(
@@ -133,6 +135,7 @@ class Eyes:
                 ),
                 reverse=True,
             )
+            self.guesses.append((r[0][1], float(r[0][0]), float(r[0][0] - r[1][0])))
             out.append(r[0][1] if r[0][0] > 0.74 and r[0][0] - r[1][0] > 0.1 else None)
         return out
 
@@ -232,7 +235,8 @@ class Eyes:
     def number_sheet(f):
         """The small HUD areas that contain numbers, packed into one picture."""
         w, cx = f.shape[1], f.shape[1] // 2
-        hud = f[908:1080, cx - 400 : cx + 460]
+        # Wide on purpose: the panel grows with the number of abilities and the level sits at its far left.
+        hud = f[908:1080, cx - 480 : cx + 480]
         c = np.zeros((262, hud.shape[1], 3), np.uint8)
         c[90:262] = hud
         for p, x in (

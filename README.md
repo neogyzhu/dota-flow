@@ -15,6 +15,7 @@ from the Dota client during a match can lead to a permanent ban. Try it on a rec
 
 | Ctrl+Alt+ | |
 |---|---|
+| N | wrong or missing hero: step to the next one |
 | H | hide or show |
 | C | compact or full |
 | P | new plan now |
@@ -22,7 +23,27 @@ from the Dota client during a match can lead to a permanent ban. Try it on a rec
 | Q | quit |
 
 Settings are in `config.toml`. If Dota loses frames, lower `fps` first, then set `model = "2b"`.
-If something looks wrong: take a screenshot and run `start.bat calibrate shot.png`, and look in `dotaflow.log`.
+
+## When it looks stuck
+
+The black window behind the game prints every step as it happens. The same text is in `dotaflow.log`, with every question
+the model was asked and its answer.
+
+| Line | Means |
+|---|---|
+| EYES | what was found in the screenshots, summed up every 10 seconds |
+| READ | the hero name and numbers the model read, and which hero it thinks you are |
+| WAIT | what is missing before coaching can start |
+| STATE | something happened: a death, a tower, a big hit, the match is ready |
+| CALL / PLAN / REVIEW | why the model was asked, what it said and how long it took |
+| ERROR | something failed, with the reason |
+
+The folder `debug` holds the latest pictures the model was given. If the hero name isn't readable in
+`debug\1-numbers-and-hero-name.png`, the model can't read it either.
+
+- Tell it your hero: `start.bat run --hero "Crystal Maiden"`, or Ctrl+Alt+N during the match.
+- See full questions and answers live: `start.bat run --everything`.
+- Check a screenshot: `start.bat calibrate shot.png`.
 
 ## Development
 

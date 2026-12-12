@@ -3,14 +3,15 @@
 import base64
 import difflib
 import json
-import logging
 import re
 import time
 
 import cv2
 import httpx
 
-log = logging.getLogger("dotaflow")
+from .trace import step
+
+SLOW = {"read": 8, "call": 12, "plan": 40, "review": 60}  # seconds after which something is probably wrong
 
 RULES = """You coach one Dota 2 player live, in the middle of a match on patch {patch}. You think like a top-ranked \
 captain: you read the map, count who is alive, and turn every advantage into an objective.
@@ -101,7 +102,7 @@ time in the same situation with {hero} (max 20 words)
 READ = """Crops of a Dota 2 screen. Top row, left to right: Radiant kills, game clock, Dire kills; then the player's K/D/A and \
 LH/DN lines; then gold. Below: hero panel. The hero's name is above the portrait, the level is in the circle at its \
 lower left, the green bar is health / maximum, the blue bar is mana / maximum. At the far right of the panel, the round \
-slot with a scroll is the teleport scroll and the number on it is how many are left. Write the hero's name as printed.
+slot with a scroll is the teleport scroll: the small number at its lower right is how many are left (a number in its middle is a cooldown). Write the hero's name as printed.
 Read exactly what is written. Use null for anything you cannot see."""
 
 
@@ -208,7 +209,12 @@ class Brain:
         )
         r.raise_for_status()
         self.ms[kind] = round((time.monotonic() - t) * 1000)
-        out = json.loads(r.json()["choices"][0]["message"]["content"])
+        raw = r.json()["choices"][0]["message"]["content"]
+        step(kind.upper(), f"question:\n{user}\nanswer:\n{raw}", detail=True)
+        if self.ms[kind] > SLOW[kind] * 1000:
+            hint = 'The graphics card may be out of memory: close other programs or use model = "4b" in config.toml'
+            step(kind.upper(), f"took {self.ms[kind] / 1000:.0f} s, which is slow. {hint}", every=60, key="slow")
+        out = json.loads(raw)
         missing = [k for k in schema["required"] if k not in out]
         if missing:
             raise ValueError(f"{kind} answer is missing {missing}")
@@ -224,9 +230,21 @@ class Brain:
     def read(self, sheet, heroes):
         """Numbers and the hero's name. Free text, because a forced list makes it pick a wrong near match."""
         out = self.ask("read", read_schema(), READ, [sheet], max_tokens=260, temperature=0)
-        names = {self.kb.name(h).lower(): h for h in heroes if h}
-        out["hero"] = names.get((out["hero"] or "").strip().lower())
+        out["name_read"] = out["hero"]
+        out["hero"] = self.match_name(out["hero"], heroes)
         return out
+
+    def match_name(self, text, heroes):
+        """Turn printed text into a hero. Forgives small misreadings, but only towards heroes in this match."""
+        text = re.sub(r"[^a-z]+", " ", (text or "").lower()).strip()
+        if not text:
+            return None
+        exact = {re.sub(r"[^a-z]+", " ", n.lower()).strip(): h for n, h in self.kb.hero_by_name.items()}
+        if text in exact:
+            return exact[text]
+        here = {n: h for n, h in exact.items() if h in heroes}
+        close = difflib.get_close_matches(text, here, 1, 0.8)
+        return here[close[0]] if close else None
 
     def call(self, m, scene, minimap, trigger=None):
         plan = m.plan["win_condition"] + " Next objective: " + m.plan["objective"] if m.plan else "not set yet"
@@ -286,10 +304,10 @@ class Brain:
         """Ask, and ask once more if the answer names heroes who are not in this match."""
         for _ in range(2):
             out = self.ask(kind, schema, user, *args)
-            strangers = self.kb.foreign_heroes(" ".join(str(v) for v in out.values()), m.heroes)
+            strangers = self.kb.foreign_heroes(" ".join(str(v) for v in out.values()), [*m.heroes, m.me])
             if not strangers:
                 return out
-            log.info("%s rejected, not in this match: %s", kind, strangers)
+            step(kind.upper(), f"answer rejected: it names {', '.join(strangers)}, who is not in this match")
             user += f"\n\nYour last answer named {', '.join(strangers)}, who is NOT in this match. Use only heroes from this match."
         return None
 

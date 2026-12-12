@@ -32,16 +32,21 @@ class ScreenSource:
         self.u32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
         self.u32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
         self.mss_factory, self.sct = mss.mss, None
-        self.rect = None
+        self.rect, self.why = None, ""
 
     def window_rect(self):
         """(x, y, w, h) of the Dota picture in physical pixels, or None if Dota is not in front."""
         hwnd = self.u32.FindWindowW(None, "Dota 2")
-        if not hwnd or self.u32.GetForegroundWindow() != hwnd:
+        if not hwnd:
+            self.why = 'no window called "Dota 2" is open'
+            return None
+        if self.u32.GetForegroundWindow() != hwnd:
+            self.why = "Dota is open, but another window is in front (the coach only looks while Dota is active)"
             return None
         r, p = self.wt.RECT(), self.wt.POINT(0, 0)
         self.u32.GetClientRect(hwnd, self.ct.byref(r))
         self.u32.ClientToScreen(hwnd, self.ct.byref(p))
+        self.why = f"the Dota window is too small ({r.right}x{r.bottom}) or minimised"
         return (p.x, p.y, r.right, r.bottom) if r.bottom > 400 else None
 
     def grab(self):
@@ -60,6 +65,7 @@ class FileSource:
 
     live = False
     rect = None
+    why = "no frame yet"
 
     def __init__(self, path, hold=25.0):
         path = Path(path)

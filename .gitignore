@@ -5,6 +5,7 @@ __pycache__/
 runtime/
 assets/
 sessions/
+debug/
 *.log
 .claude/.state/
 .claude/settings.local.json

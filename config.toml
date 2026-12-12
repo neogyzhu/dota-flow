@@ -12,11 +12,16 @@ call_every = 9       # seconds between live calls when nothing dramatic happens
 plan_every = 75      # seconds between full strategy updates
 
 [overlay]
-width = 390
+width = 540
 opacity = 0.82
 margin_top = 70
 margin_right = 12
 font_size = 10
+history = 6          # earlier calls listed at the bottom; 0 hides them
+
+[debug]
+everything = false   # true: also print the full facts and questions sent to the model
+pictures = true      # keep the newest pictures the model was given in the debug folder
 
 [record]
 enabled = true       # saves frames + advice + your ratings to sessions/ (your future training data)

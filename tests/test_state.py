@@ -82,14 +82,44 @@ def test_bad_readings_are_dropped(m):
     assert m.read["gold"] == 800 and m.read["level"] == 8
 
 
-def test_own_hero_needs_two_votes(kb):
+def test_most_read_name_is_our_hero(kb):
     m = Match(kb)
     m.heroes = RADIANT + DIRE
-    m.set_read({"hero": "lion"}, 1.0)  # the player clicked on an enemy once
-    assert m.me is None
+    m.set_read({"hero": "lion"}, 1.0)  # the player had clicked on an enemy
+    assert m.me == "lion"  # start coaching at once...
     for t in (2.0, 3.0):
         m.set_read({"hero": "axe"}, t)
-    assert m.me == "axe" and m.side == "Radiant"
+    assert m.me == "axe" and m.side == "Radiant"  # ...and correct it when their own hero is seen more
+
+
+def test_own_hero_with_an_unrecognised_portrait(kb):
+    # An arcana portrait isn't recognised in the top bar, but the name under it is still printed.
+    m = Match(kb)
+    m.heroes = [None, *RADIANT[1:], *DIRE]
+    m.set_read({"hero": "axe", "name_read": "AXE"}, 1.0)
+    assert m.me == "axe" and "your side" in m.missing()[0]
+    m.map_side = "Radiant"
+    m.place_me()
+    assert m.heroes[0] == "axe" and m.ready()
+
+
+def test_says_what_it_is_waiting_for(kb):
+    m = Match(kb)
+    m.heroes = RADIANT + DIRE
+    m.set_read({"hero": None, "name_read": "ROSHAN"}, 1.0)
+    assert 'last name read: "ROSHAN"' in m.missing()[0] and "Ctrl+Alt+N" in m.missing()[0]
+
+
+def test_player_can_step_to_the_right_hero(m):
+    m.me_override = None
+    assert [m.next_hero() for _ in range(3)] == RADIANT[:3]
+    m.set_read({"hero": "sven"}, 1.0)
+    assert m.me == RADIANT[2]  # the player's choice beats what we read
+
+
+def test_teleport_cooldown_is_not_a_count(m):
+    m.set_read({"tp": 40}, 1.0)
+    assert "tp" not in m.read
 
 
 def test_review_moments_are_recorded_facts(m):

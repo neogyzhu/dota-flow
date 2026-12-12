@@ -4,7 +4,7 @@ import httpx
 import pytest
 from conftest import DIRE, RADIANT
 
-from dotaflow.brain import Brain, call_schema, plan_schema, read_schema, review_schema
+from dotaflow.brain import Brain, call_schema, plan_schema, review_schema
 from dotaflow.state import Match
 
 GOOD = {
@@ -73,10 +73,18 @@ def test_items_come_from_real_builds(kb, match):
     assert names == ["Blink", "Black King Bar"]
 
 
-def test_own_hero_must_be_in_the_match(kb):
-    answer = {k: None for k in read_schema()["properties"]} | {"hero": "ZEUS"}
-    assert fake(kb, [dict(answer)], []).read(blank(), RADIANT + DIRE)["hero"] == "zuus"
-    assert fake(kb, [answer | {"hero": "Pudge"}], []).read(blank(), RADIANT + DIRE)["hero"] is None
+def test_hero_names_are_matched_carefully(kb):
+    b, here = fake(kb, [], []), RADIANT + DIRE
+    assert [b.match_name(x, here) for x in ("ZEUS", " axe ", "VIPFR", "ROSHAN", "", None)] == [
+        "zuus",
+        "axe",
+        "viper",
+        None,
+        None,
+        None,
+    ]
+    assert b.match_name("Pudge", here) == "pudge"  # a real hero; the match decides whether it can be ours
+    assert b.match_name("Pudgc", here) is None  # but never guess towards a hero who isn't here
 
 
 def test_incomplete_answers_are_errors(kb, match):

@@ -36,13 +36,18 @@ def run(brain, kb, advice=True):
         answer = brain.read(eyes.number_sheet(f), heroes)
         for k, v in want.items():
             mark("numbers", answer[k], v, k)
-        mark("numbers", answer["hero"], spec_frame["me"], "own hero")
+        seen = Match(kb)  # the match decides: the player may be looking at a unit that isn't in it
+        seen.heroes = heroes
+        seen.set_read(answer)
+        mark("numbers", seen.me, spec_frame["me"], "own hero")
         if not advice or not spec_frame["me"]:
             continue
         m = Match(kb)
         m.heroes, m.me_override, m.items = heroes, spec_frame["me"], items
         m.dead = dead
         m.set_read(answer)
+        m.map_side = "Radiant" if spec_frame["heroes"].index(m.me) < 5 else "Dire"  # normally read from the towers
+        m.place_me()
         print(m.facts())
         t = time.monotonic()
         m.plan = brain.strategy(m, eyes.minimap(f))

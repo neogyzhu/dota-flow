@@ -38,6 +38,10 @@ CALL = {
 BASE = {
     "status": "Live", "live": True, "clock": "14:16", "numbers": "5 v 3 alive", "call": CALL, "call_age": 3, "plan": PLAN,
     "gold": 2917, "soon": [("siege creep wave", 44), ("Tormentor spawns", 44), ("power rune", 104)], "review": None, "ms": {}, "look_ms": 0,
+    "you": "Faceless Void", "known": 10, "problem": None,
+    "history": [("11:02", "Back off: Sven and Lion are missing"), ("11:40", "Farm the triangle until the siege wave"),
+                ("12:15", "Ward the top Roshan entrance with Witch Doctor"), ("12:58", "Push top so they have to answer it"),
+                ("13:20", "Heal at the base before the next wave"), ("13:49", "Smoke with Tidehunter and catch Lion mid")],
 }  # fmt: skip
 REVIEW = {
     "summary": "You farmed well but died three times alone between 18 and 27 minutes, which gave them Roshan.",
@@ -59,7 +63,15 @@ def render_shot(cfg, background=None):
             BASE | {"call": CALL | {"danger": "high", "call": "Back off: three missing, no buyback"}, "call_age": 30},
             True,
         ),
-        (BASE | {"live": False, "status": "Waiting for a match"}, False),
+        (
+            BASE
+            | {
+                "live": False,
+                "problem": "read: ReadTimeout",
+                "status": "Still need your hero (no hero name read yet). Click your hero, or press Ctrl+Alt+N",
+            },
+            False,
+        ),
         (BASE | {"review": REVIEW}, False),
     ]
     canvas = QImage(1920, 1080, QImage.Format.Format_RGB32)

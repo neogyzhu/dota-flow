@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 
 from .config import ASSETS, RUNTIME
+from .trace import step
 
 LLAMA = "b13171"
 GITHUB = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA}/"
@@ -172,12 +173,14 @@ class Server:
         # Two slots: live calls keep flowing while a strategy update is being written.
         # 8k tokens each is plenty: the longest question plus answer measured so far is under 3k.
         self.cmd += ["-c", "16384", "-np", "2", "-ngl", "99", "--jinja", "--reasoning-budget", "0"]
+        self.size = model.parent.name
         self.proc = None
 
     def start(self, brain, timeout=180):
         if brain.healthy():
             return True  # already running, for example left over from a crash
         flags = 0x08000000 if sys.platform == "win32" else 0  # no extra console window
+        step("START", "model server: " + " ".join(self.cmd), detail=True)
         with open(RUNTIME / "server.log", "w") as log:
             self.proc = subprocess.Popen(self.cmd, stdout=log, stderr=log, creationflags=flags)
         end = time.monotonic() + timeout

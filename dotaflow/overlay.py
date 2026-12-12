@@ -23,7 +23,7 @@ def row(label, body, color=SOFT):
     return f'<p style="margin:0 0 5px 0">{head}<span style="color:{color}">{body}</span></p>'
 
 
-def render(v, compact, size):
+def render(v, compact, size, history=6):
     """View data in, rich text out. Order never changes: now, win, fight, map, build, timers."""
     out = []
     if v["review"]:
@@ -36,7 +36,8 @@ def render(v, compact, size):
         return "".join(out)
     head = " · ".join(x for x in (v["clock"], v["numbers"]) if x)
     if not v["live"]:
-        return f'<p style="color:{SOFT};margin:0">Dota Flow · {esc(v["status"])}</p>'
+        trouble = row("Problem", f"{esc(v['problem'])}. See the terminal window.") if v["problem"] else ""
+        return f'<p style="color:{SOFT};margin:0">Dota Flow · {esc(v["status"])}</p>{trouble}'
 
     call, age = v["call"], v["call_age"]
     if call and age < GONE:
@@ -81,6 +82,12 @@ def render(v, compact, size):
         out.append(row("Plan", "working out how this line-up wins"))
     if v["soon"]:
         out.append(row("Soon", " · ".join(f"{esc(n)} {t // 60}:{t % 60:02d}" for n, t in v["soon"])))
+    if history and not compact and v["history"]:
+        out.append(f'<p style="margin:6px 0 2px 0;color:{DIM}">Earlier calls</p>')
+        for at, text in reversed(v["history"][-history:]):
+            out.append(f'<p style="margin:0 0 1px 0;color:{DIM}">{esc(at)}&nbsp; {esc(text)}</p>')
+    if not compact:
+        out.append(f'<p style="margin:6px 0 0 0;color:{DIM}">You: {esc(v["you"])} · wrong hero? Ctrl+Alt+N</p>')
     return "".join(out)
 
 
@@ -121,7 +128,7 @@ class Overlay(QWidget):
         p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 10, 10)
 
     def refresh(self):
-        text = render(self.coach.view(), self.compact, self.size_pt)
+        text = render(self.coach.view(), self.compact, self.size_pt, self.cfg.get("history", 6))
         if text != self.shown:
             self.shown = text
             self.label.setText(text)
@@ -173,11 +180,13 @@ class Overlay(QWidget):
             self.coach.ask_plan("the player asked for a fresh plan")
         elif name in ("good", "bad"):
             self.coach.rate(name == "good")
+        elif name == "hero":
+            self.coach.next_hero()
         elif name == "quit":
             QGuiApplication.quit()
 
 
-HOTKEYS = {"H": "hide", "C": "compact", "P": "plan", "G": "good", "B": "bad", "Q": "quit"}
+HOTKEYS = {"H": "hide", "C": "compact", "P": "plan", "N": "hero", "G": "good", "B": "bad", "Q": "quit"}
 
 
 def listen_hotkeys(emit):

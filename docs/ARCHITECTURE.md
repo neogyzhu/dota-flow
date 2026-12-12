@@ -26,7 +26,9 @@ Triggers: a death, the player's respawn, a tower falling, or losing 30% health i
 - **Towers**: green and red squares at known minimap positions; also gives our side and the minimap size. A tower is gone only after
   8 seconds, since heroes cover the icons.
 - **Map positions**: icons of drafted heroes only. An enemy not visible is "MISSING n s, last seen near ...".
-- **Numbers and own hero**: read by the model from one packed picture. Jumps in the clock must be read twice; own hero needs two votes.
+- **Numbers and own hero**: read by the model from one packed picture. Jumps in the clock must be read twice; the hero name read most often is
+  ours, so clicking on others doesn't change it for long. A name outside the match counts only if a portrait is unrecognised. The
+  player's own choice (`--hero`, Ctrl+Alt+N) beats all readings.
 
 ## How advice gets out
 
@@ -37,6 +39,12 @@ Triggers: a death, the player's respawn, a tower falling, or losing 30% health i
 4. Enemies and items are limited to real options. An answer naming a hero from another match is retried once, then dropped.
 5. Calls that repeat the last two are not shown. Advice dims after 25 s and disappears after 60 s.
 6. The match review may only discuss moments the app recorded (`Match.moments`). With none, there is no review.
+
+## Seeing what it does
+
+`trace.step(source, text)` is the only way to log. The terminal gets one line per step; `dotaflow.log` also gets full questions and
+answers. `Match.missing()` says in words why coaching can't start, on the overlay and in the log. `debug/` holds the last pictures
+the model was given. Both are overwritten, stay on the PC and are ignored by git (they can show player names).
 
 ## Coordinates
 

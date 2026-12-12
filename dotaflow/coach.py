@@ -1,22 +1,23 @@
 """Runs the coach: one thread watches, one reacts, one plans. The overlay only reads `view()`."""
 
-import logging
 import threading
 import time
 
 import cv2
 
+from .config import DEBUG
 from .eyes import Eyes, HealthMeter, to1080
 from .state import Match, mmss
-
-log = logging.getLogger("dotaflow")
+from .trace import error, step
 
 
 class Coach:
-    def __init__(self, cfg, kb, source, brain, recorder):
+    def __init__(self, cfg, kb, source, brain, recorder, hero=None):
         self.cfg, self.kb, self.source, self.brain, self.rec = cfg, kb, source, brain, recorder
         self.eyes = Eyes(kb)
         self.match = Match(kb)
+        self.hero = self.match.me_override = hero  # chosen by the player with --hero
+        self.problem = None
         self.meter = HealthMeter()
         self.frame = None  # newest 1080p frame with our own window masked out
         self.mask = None  # overlay rectangle in 1080p coordinates, set by the overlay
@@ -37,15 +38,24 @@ class Coach:
         while not self.stop.is_set():
             try:
                 return fn()
-            except Exception:  # one bad frame or a model hiccup must not end the session
-                log.exception("%s failed, restarting it", fn.__name__)
+            except Exception as e:  # one bad frame or a model hiccup must not end the session
+                if self.stop.is_set():
+                    return  # closing down: the model server going away is expected
+                self.problem = f"{fn.__name__}: {type(e).__name__}"
+                error(f"the '{fn.__name__}' loop failed and restarts in 2 seconds")
                 self.stop.wait(2)
+
+    def wait_for(self, text):
+        """What we are waiting for, on the overlay and in the terminal."""
+        self.status = text
+        step("WAIT", text, every=10)
 
     # ---------- thread 1: eyes ----------
     def watch(self):
         cv2.setNumThreads(2)  # leave the processor to the game
         period = 1 / max(1, self.cfg["eyes"]["fps"])
         tick, lost, candidate = 0, None, None
+        self.looks, size = [], None
         while not self.stop.wait(0.001):
             t = time.monotonic()
             raw = self.source.grab()
@@ -54,9 +64,12 @@ class Coach:
                     self.finish()
                     self.status = "Recording finished"
                     return
-                self.status = "Waiting for Dota to be the active window"
+                self.wait_for("Waiting for Dota: " + self.source.why)
                 self.stop.wait(0.5)
                 continue
+            if raw.shape != size:
+                size = raw.shape
+                step("EYES", f"first picture: {size[1]}x{size[0]}, window at {self.source.rect or 'demo'}")
             f = to1080(raw).copy()
             if self.mask:
                 x, y, w, h = self.mask
@@ -71,24 +84,64 @@ class Coach:
                     sure = [a if a == b else None for a, b in zip(names, candidate)]
                     if sum(map(bool, sure)) >= 2:
                         with m.lock:
+                            before = list(m.heroes)
                             m.heroes = [old or new for old, new in zip(m.heroes, sure)]
+                            m.place_me()
+                        if m.heroes != before:
+                            self.log_draft(m)
                 candidate = names
 
             if any(m.heroes) and (width or any(self.eyes.dead(f))):
+                if not self.in_match:
+                    step("EYES", "match found")
                 self.in_match, lost = True, None
                 self.frame = f
                 self.look(m, f, width, tick)
             elif self.in_match:
                 lost = lost or t
+                step("EYES", "the match screen is gone (menu, scoreboard or the match ended)", every=30, key="gone")
                 if t - lost > 25:  # the HUD is gone while Dota is in front: the match ended
+                    step("EYES", "gone for 25 seconds: treating the match as over")
                     self.finish()
                     candidate = None
             else:
-                self.status = "Waiting for a match"
+                bar = "found" if width else "NOT found"
+                found = sum(map(bool, candidate or []))
+                self.wait_for(f"Waiting for a match: health bar {bar}, {found} of 10 heroes recognised (needs 2)")
             tick += 1
             self.look_ms = round((time.monotonic() - t) * 1000)
+            self.log_looks(m, width)
             # Never use more than about half of one core, even on a slow machine.
             self.stop.wait(max(period - (time.monotonic() - t), (time.monotonic() - t) * 0.9))
+
+    def log_draft(self, m):
+        for side, first in (("Radiant", 0), ("Dire", 5)):
+            parts = []
+            for i in range(first, first + 5):
+                if m.heroes[i]:
+                    parts.append(self.kb.name(m.heroes[i]))
+                else:
+                    guess, score, lead = self.eyes.guesses[i]
+                    why = f"best guess {guess}, score {score:.2f} (needs 0.74), lead {lead:.2f} (needs 0.10)"
+                    parts.append(f"slot {i + 1} UNKNOWN [{why}]")
+            step("EYES", f"{side}: " + ", ".join(parts))
+
+    def log_looks(self, m, width):
+        """One summary every 10 seconds instead of ten lines a second."""
+        now = time.monotonic()
+        self.looks.append((now, self.look_ms))
+        if now - self.looks[0][0] < 10:
+            return
+        ms = sum(x for _, x in self.looks) / len(self.looks)
+        text = f"{len(self.looks)} screenshots in 10 s, {ms:.0f} ms each"
+        if self.in_match:
+            on_map = [self.kb.name(h) for h, (*_, t) in m.seen.items() if now - t < 10]
+            health = f"{m.health:.0%}" if m.health is not None else "not calibrated yet"
+            text += f" | {sum(map(bool, m.heroes))}/10 heroes known, {m.numbers()}, health {health} (bar {width} px)"
+            text += f" | minimap: {', '.join(on_map) or 'no hero icons found'}"
+            text += f" | towers: {'tracked' if m.towers_known else 'not read yet'}, side {m.side or 'unknown'}"
+        step("EYES", text)
+        self.looks = []
 
     def look(self, m, f, width, tick):
         m.set_dead(self.eyes.dead(f))
@@ -100,21 +153,27 @@ class Coach:
             m.set_towers(self.eyes.towers(f))
             m.set_positions(self.eyes.map_heroes(f, [h for h in m.heroes if h and not m.is_dead(h)]))
         if tick % 60 == 0 and width:
-            m.items = self.eyes.inventory(f) or m.items
+            items = self.eyes.inventory(f)
+            if items and items != m.items:
+                step("EYES", "items: " + ", ".join(map(self.kb.item_name, items)))
+            m.items = items or m.items
         if m.triggers:
             self.wake.set()
 
     def finish(self):
         m, self.in_match, self.frame = self.match, False, None
         self.match, self.meter = Match(self.kb), HealthMeter()
+        self.match.me_override = self.hero
         self.eyes.map_scale = None
         if m.me and (m.clock() or 0) > 300:
             self.status = "Writing your match review"
             try:
+                moments = m.moments()
+                step("REVIEW", f"{len(moments)} recorded moments: " + ("; ".join(moments) or "none"))
                 self.review = self.brain.review(m)
                 self.rec.save("review", {"facts": m.facts(), "answer": self.review})
             except Exception:
-                log.exception("review failed")
+                error("the match review failed")
             if self.review is None:
                 self.status = "Match over. Not enough was recorded for an honest review"
         self.rec.new_match()
@@ -133,34 +192,73 @@ class Coach:
             urgent = bool(m.triggers) and m.ready()
             if not urgent and now - read_at >= b["read_every"]:
                 read_at = now
-                width = self.eyes.hp_width(f)
-                r = self.brain.read(self.eyes.number_sheet(f), m.heroes)
-                m.set_read(r, now)
-                self.meter.calibrate(width, r["hp"], r["hp_max"])
-                self.rec.save("read", {"answer": r})
+                self.read(m, f, now)
             if not m.ready():
-                self.status = "Finding out which hero you play" if m.heroes.count(None) < 10 else "Reading the draft"
+                self.wait_for("Still need " + "; ".join(m.missing()))
                 self.stop.wait(0.2)
                 continue
+            if self.status != "Live":
+                step("STATE", f"ready: you are {self.kb.name(m.me)} on {m.side}. Coaching starts")
             self.status = "Live"
             now = time.monotonic()
             if urgent or now - call_at >= b["call_every"]:
                 call_at = now
-                with m.lock:
-                    reasons, m.triggers = m.triggers[-3:], []
-                if any("tower" in r or "died" in r for r in reasons):
-                    self.ask_plan("; ".join(reasons))
-                f = self.frame if self.frame is not None else f
-                facts = m.facts()
-                out = self.brain.call(m, self.eyes.scene(f), self.eyes.minimap(f), "; ".join(reasons))
-                fresh = out and not self.brain.repeats(out["call"], [c["call"] for c in list(m.calls)[-2:]])
-                if fresh:
-                    m.calls.append(out | {"at": m.clock(), "id": time.monotonic()})
-                if out:
-                    self.calls_at = time.monotonic()
-                self.rec.save("call", {"facts": facts, "trigger": reasons, "answer": out, "shown": bool(fresh)}, f)
+                self.make_call(m, f)
             self.wake.wait(0.25)
             self.wake.clear()
+
+    def read(self, m, f, now):
+        width, sheet = self.eyes.hp_width(f), self.eyes.number_sheet(f)
+        self.picture("1-numbers-and-hero-name.png", sheet)
+        r = self.brain.read(sheet, m.heroes)
+        self.problem = None  # the model answers again
+        m.set_read(r, now)
+        with m.lock:
+            m.place_me()
+        self.meter.calibrate(width, r["hp"], r["hp_max"])
+        name = r.get("name_read")
+        if not name:
+            who = "no hero name"
+        elif not r["hero"]:
+            who = f'name "{name}" (not a hero I know)'
+        elif r["hero"] not in m.heroes and None not in m.heroes:
+            who = f'name "{name}" (ignored: not in this match)'
+        else:
+            who = f'name "{name}" -> {self.kb.name(r["hero"])}'
+        keys = ("clock", "level", "gold", "last_hits", "hp", "hp_max", "mana", "mana_max", "tp")
+        numbers = ", ".join(f"{k} {r.get(k)}" for k in keys)
+        chosen = self.kb.name(m.me) if m.me else "undecided"
+        step("READ", f"{who}; you are: {chosen} | {numbers} ({self.brain.ms.get('read', 0) / 1000:.1f} s)")
+        self.rec.save("read", {"answer": r})
+
+    def make_call(self, m, f):
+        with m.lock:
+            reasons, m.triggers = m.triggers[-3:], []
+        if any("tower" in r or "died" in r for r in reasons):
+            self.ask_plan("; ".join(reasons))
+        f = self.frame if self.frame is not None else f
+        facts, scene, minimap = m.facts(), self.eyes.scene(f), self.eyes.minimap(f)
+        self.picture("2-screen.jpg", scene)
+        self.picture("3-minimap.png", minimap)
+        why = "; ".join(reasons) or f"{self.cfg['brain']['call_every']} s passed"
+        step("CALL", f"asking for a call because: {why}")
+        out = self.brain.call(m, scene, minimap, "; ".join(reasons))
+        took = f"({self.brain.ms.get('call', 0) / 1000:.1f} s)"
+        fresh = out and not self.brain.repeats(out["call"], [c["call"] for c in list(m.calls)[-2:]])
+        if fresh:
+            m.calls.append(out | {"at": m.clock()})
+            step("CALL", f"{out['danger'].upper()}: {out['call']} | why: {out['why']} {took}")
+        else:
+            step("CALL", (f"not shown, same as before: {out['call']}" if out else "no usable answer") + f" {took}")
+        if out:
+            self.calls_at = time.monotonic()
+        self.rec.save("call", {"facts": facts, "trigger": reasons, "answer": out, "shown": bool(fresh)}, f)
+
+    def picture(self, name, img):
+        """Keep the newest pictures the model was given, so a person can see what it saw."""
+        if self.cfg.get("debug", {}).get("pictures"):
+            DEBUG.mkdir(exist_ok=True)
+            cv2.imwrite(str(DEBUG / name), img)
 
     # ---------- thread 3: strategy ----------
     def ask_plan(self, reason=None):
@@ -180,14 +278,26 @@ class Coach:
                 reason, self.plan_reason = self.plan_reason, None
                 self.plan_now.clear()
                 facts = m.facts()
+                why = reason or ("first plan" if owner is not m else "it is time")
+                step("PLAN", f"asking for a strategy because: {why}")
                 out = self.brain.strategy(m, self.eyes.minimap(f), reason)
                 planned_at, owner = time.monotonic(), m
+                took = f"({self.brain.ms.get('plan', 0) / 1000:.1f} s)"
                 if out:
                     m.plan = out
+                    step("PLAN", f"{out['win_condition']} | next: {out['objective']} {took}")
+                else:
+                    step("PLAN", f"no usable answer {took}")
                 self.rec.save("plan", {"facts": facts, "trigger": reason, "answer": out}, f)
             self.stop.wait(0.3)
 
     # ---------- for the overlay ----------
+    def next_hero(self):
+        """Ctrl+Alt+N: the player says we picked the wrong hero."""
+        hero = self.match.next_hero()
+        step("STATE", f"you said you are {self.kb.name(hero)}" if hero else "no heroes recognised yet to choose from")
+        self.ask_plan("the player corrected their hero")
+
     def rate(self, good):
         calls = self.match.calls
         if calls:
@@ -207,6 +317,10 @@ class Coach:
             "gold": m.read.get("gold"),
             "soon": m.kb.upcoming(c, 100)[:3] if c is not None else [],
             "review": self.review,
+            "history": [(mmss(x["at"]) if x["at"] is not None else "", x["call"]) for x in list(m.calls)[:-1]],
+            "you": self.kb.name(m.me) if m.me else "",
+            "known": sum(map(bool, m.heroes)),
+            "problem": self.problem,
             "ms": dict(self.brain.ms),
             "look_ms": self.look_ms,
         }

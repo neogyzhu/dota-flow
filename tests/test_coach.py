@@ -16,9 +16,17 @@ class FakeBrain:
     def __init__(self):
         self.triggers, self.n = [], 0
 
+    hero = "axe"
+
     def read(self, sheet, heroes):
         keys = "score_radiant score_dire kills deaths assists last_hits denies gold level hp hp_max mana mana_max tp"
-        return dict.fromkeys(keys.split(), 5) | {"clock": "12:00", "hero": "axe", "hp": 1000, "hp_max": 1000}
+        return dict.fromkeys(keys.split(), 5) | {
+            "clock": "12:00",
+            "hero": self.hero,
+            "name_read": self.hero,
+            "hp": 1000,
+            "hp_max": 1000,
+        }
 
     def call(self, m, scene, minimap, trigger=None):
         self.n += 1
@@ -35,7 +43,7 @@ class FakeBrain:
 
 
 class Screen:
-    live, rect, done, frame = True, None, False, None
+    live, rect, done, frame, why = True, None, False, None, "test"
 
     def grab(self):
         return self.frame
@@ -67,6 +75,44 @@ def test_match_from_start_to_review(kb, screen):
         assert coach.status == "Recording finished"
     finally:
         coach.stop.set()
+
+
+def test_stuck_coach_explains_itself_and_can_be_unstuck(kb, screen):
+    source, brain = Screen(), FakeBrain()
+    brain.hero = None
+    coach = Coach(CFG, kb, source, brain, Recorder(enabled=False))
+    source.frame = screen()
+    coach.start()
+    try:
+        assert wait(lambda: "Still need your hero" in coach.status)
+        assert "Still need your hero" in render(coach.view(), False, 10)
+        coach.next_hero()
+        assert wait(lambda: coach.view()["live"] and coach.view()["call"])
+        assert coach.view()["you"] == "Axe"
+    finally:
+        coach.stop.set()
+
+
+def test_model_errors_are_shown_not_swallowed(kb, screen):
+    source, brain = Screen(), FakeBrain()
+
+    def broken(*_):
+        raise TimeoutError
+
+    brain.read, source.frame = broken, screen()
+    coach = Coach(CFG, kb, source, brain, Recorder(enabled=False))
+    coach.start()
+    try:
+        assert wait(lambda: coach.problem)
+        assert "react: TimeoutError" in render(coach.view(), False, 10)
+    finally:
+        coach.stop.set()
+
+
+def test_history_shows_the_newest_first_and_can_be_off():
+    text = render(BASE, False, 10, 2)
+    assert text.index("Smoke with Tidehunter") < text.index("Heal at the base") and "12:58" not in text
+    assert "Earlier calls" not in render(BASE, False, 10, 0) and "Earlier calls" not in render(BASE, True, 10, 6)
 
 
 def test_overlay_text():
