@@ -1,7 +1,8 @@
 """The running commentary in the terminal: what the program sees, decides and waits for.
 
 Every line has a source so a stuck step is easy to find:
-  START loading  EYES looking at the screen  READ numbers and hero name  STATE what changed
+  START loading  GSI Dota's own data  EYES looking at the screen  READ numbers and hero name from the screen
+  STATE what changed
   CALL live advice  PLAN strategy  REVIEW after the match  WAIT what is missing  ERROR what failed
 The terminal shows steps. dotaflow.log also has the full questions sent to the model.
 """
@@ -42,5 +43,9 @@ def step(source, text, *, detail=False, every=0.0, key=None):
     log.log(logging.DEBUG if detail else logging.INFO, "%-6s %s", source, text)
 
 
-def error(text):
+def error(text, every=0.0):
+    now = time.monotonic()
+    if every and now - _last.get(text, (None, -every))[1] < every:
+        return
+    _last[text] = (None, now)
     log.error("%-6s %s", "ERROR", text, exc_info=True)

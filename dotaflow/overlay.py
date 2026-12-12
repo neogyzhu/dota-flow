@@ -1,16 +1,25 @@
 """The transparent window. Click-through, never takes focus, never covers the HUD."""
 
 import html
+import re
 import sys
+import time
+from functools import lru_cache
 
 from PySide6.QtCore import QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPen, QTextDocument
+from PySide6.QtWidgets import QGraphicsDropShadowEffect, QLabel, QWidget
 
-# Design tokens. Colour means danger and nothing else; everything else is white on dark.
-INK, SOFT, DIM = "#F4F6F8", "#C3CAD3", "#8E98A5"
-PANEL = QColor(12, 15, 20)
+# Design tokens. Every colour has one meaning, the same as in the game where it has one there.
+INK, SOFT, DIM = "#FFFFFF", "#E9EDF2", "#B9C2CE"
+OURS, THEIRS = "#86EFA6", "#FFB1A4"  # heroes on our team, and enemies
+GOLD, PLACE = "#FFD875", "#8FD3FF"  # items and money; times and objectives
+PANEL = QColor(22, 27, 36)
+SHADOW = QColor(0, 0, 0, 235)  # behind every letter, so the panel itself can be light
 DANGER = {"low": ("", ""), "medium": ("#F2C14E", "CAREFUL"), "high": ("#FF6B5E", "DANGER")}
+DANGER_INK = {word: color for color, word in DANGER.values()}
+PAD = 14
+GAP = "margin:0 0 5px 0"  # between rows; the small panel has none, so its lines scroll evenly
 STALE, GONE = 25, 60  # seconds before a call is dimmed, then removed
 
 
@@ -18,21 +27,100 @@ def esc(s):
     return html.escape(str(s or ""))
 
 
+OBJECTIVES = (
+    r"(?:[Tt]op|[Mm]id|[Bb]ot|[Bb]ottom) (?:T[1-4]|tower|barracks|lane|river)|Roshan|Aegis|Tormentor|\b\d{1,2}:\d\d\b"
+)
+MONEY = r"\b[\d,]+ gold\b|\bbuy now\b|\bbuyback\b|\bBKB\b"
+
+
+@lru_cache(maxsize=8)
+def _highlighter(ours, theirs, items):
+    """One pattern for everything worth a colour. Longest names first, so a short one can't split a long one."""
+    colors = {esc(n): c for names, c in ((items, GOLD), (ours, OURS), (theirs, THEIRS)) for n in names}
+    names = "|".join(re.escape(n) for n in sorted(colors, key=len, reverse=True)) or "(?!)"
+    return re.compile(rf"(?P<name>\b(?:{names})\b)|(?P<gold>{MONEY})|(?P<place>{OBJECTIVES})"), colors
+
+
+def paint(text, v):
+    """Escape text from the model and colour heroes, items, money, times and objectives."""
+    pattern, colors = _highlighter(*v["words"])
+
+    def color(m):
+        c = colors.get(m[0]) or (GOLD if m["gold"] else PLACE)
+        return f'<span style="color:{c}">{m[0]}</span>' if m[0] else ""
+
+    return pattern.sub(color, esc(text))
+
+
+def badge_html(word):
+    """Danger is a filled label, so it can't be mistaken for a red enemy name."""
+    return f'<span style="background-color:{DANGER_INK[word]};color:#15181E"><b>&nbsp;{word}&nbsp;</b></span>'
+
+
 def row(label, body, color=SOFT):
     head = f'<span style="color:{DIM}">{label}</span>&nbsp; ' if label else ""
-    return f'<p style="margin:0 0 5px 0">{head}<span style="color:{color}">{body}</span></p>'
+    return f'<p style="{GAP}">{head}<span style="color:{color}">{body}</span></p>'
 
 
-def render(v, compact, size, history=6):
-    """View data in, rich text out. Order never changes: now, win, fight, map, build, timers."""
+def clock_text(t):
+    return f"{t // 60}:{t % 60:02d}"
+
+
+def build_row(v):
+    p = v["plan"]
+    if p["next_item"] == "unknown":
+        return ""
+    cost, gold = p.get("item_cost"), v["gold"]
+    need = ""
+    if cost and gold is not None:
+        need = " (buy now)" if gold >= cost else f" ({cost - gold} gold to go)"
+    return row("Build", f"<b>{paint(p['next_item'], v)}</b>{paint(need, v)}: {paint(p['item_why'], v)}")
+
+
+def soon_row(v):
+    return row("Soon", " · ".join(paint(f"{n} {clock_text(t)}", v) for n, t in v["soon"])) if v["soon"] else ""
+
+
+def small(v, history=3):
+    """The small panel: (plan line, now line, danger level, is it stale, rows that scroll). The first two never move."""
+    call, p = v["call"] if v["call_age"] < GONE else None, v["plan"]
+    rows = []
+    if v["problem"]:
+        rows.append(row("Problem", f"{esc(v['problem'])}. See the terminal window."))
+    if call:
+        rows += [row("Why", paint(call["why"], v)), row("Team", paint(call["team"], v))]
+    if p:
+        rows.append(row("Your job", paint(p["my_job"], v)))
+        rows.append(row("Next", paint(p["objective"], v)))
+        rows.append(row("Fight", f"{paint(p['fight'], v)} Kill first: <b>{paint(p['kill_first'], v)}</b>."))
+        if p["respect"] != "none":
+            rows.append(row("Respect", f"<b>{paint(p['respect'], v)}</b>: {paint(p['respect_why'], v)}"))
+        rows.append(build_row(v))
+        rows.append(row("Avoid", paint(p["avoid"], v)))
+    rows.append(soon_row(v))
+    if not v["exact"]:
+        rows.append(row("You", f"{esc(v['you'])}. Wrong hero? Ctrl+Alt+N"))
+    if history:
+        rows += [row(f"Earlier {esc(at)}", paint(text, v), DIM) for at, text in reversed(v["history"][-history:])]
+    return (
+        p["headline"] if p else "Working out how this line-up wins",
+        call["call"] if call else "Reading the game",
+        call["danger"] if call else "low",
+        not call or v["call_age"] >= STALE,
+        "".join(rows).replace(GAP, "margin:0"),
+    )
+
+
+def render(v, size, history=6):
+    """The full panel. Order never changes: now, win, fight, map, build, timers."""
     out = []
     if v["review"]:
         r = v["review"]
         out.append(f'<p style="font-size:{size + 4}pt;color:{INK};margin:0 0 6px 0"><b>Match review</b></p>')
-        out.append(row("", esc(r["summary"])))
+        out.append(row("", paint(r["summary"], v)))
         for i, m in enumerate(r["mistakes"], 1):
-            out.append(row(f"{i}. {esc(m['when'])}", f"{esc(m['what'])} <b>{esc(m['instead'])}</b>"))
-        out.append(row("Next match", f"<b>{esc(r['goal'])}</b>", INK))
+            out.append(row(f"{i}. {esc(m['when'])}", f"{paint(m['what'], v)} <b>{paint(m['instead'], v)}</b>"))
+        out.append(row("Next match", f"<b>{paint(r['goal'], v)}</b>", INK))
         return "".join(out)
     head = " · ".join(x for x in (v["clock"], v["numbers"]) if x)
     if not v["live"]:
@@ -41,54 +129,107 @@ def render(v, compact, size, history=6):
 
     call, age = v["call"], v["call_age"]
     if call and age < GONE:
-        color, word = DANGER[call["danger"]]
+        word = DANGER[call["danger"]][1]
         # Low danger shows nothing: "safe" would be a promise we can't keep.
-        badge = f' · <span style="color:{color}"><b>{word}</b></span>' if word else ""
+        badge = f"&nbsp; {badge_html(word)}" if word else ""
         ink = INK if age < STALE else DIM
         out.append(
             f'<p style="margin:0 0 3px 0;color:{DIM}">{head}{badge}</p>'
-            f'<p style="margin:0;font-size:{size + 5}pt;color:{ink}"><b>{esc(call["call"])}</b></p>'
-            f'<p style="margin:2px 0 8px 0;color:{SOFT if age < STALE else DIM}">{esc(call["why"])}</p>'
+            f'<p style="margin:0;font-size:{size + 5}pt;color:{ink}"><b>{paint(call["call"], v)}</b></p>'
+            f'<p style="margin:2px 0 8px 0;color:{SOFT if age < STALE else DIM}">{paint(call["why"], v)}</p>'
         )
-        if not compact:
-            out.append(row("Team", esc(call["team"])))
+        out.append(row("Team", paint(call["team"], v)))
     else:
         out.append(f'<p style="margin:0 0 6px 0;color:{DIM}">{head} · reading the game</p>')
 
     p = v["plan"]
-    if p and compact:
-        out.append(row("Next", esc(p["objective"]), INK))
-    elif p:
+    if p:
         steps = "".join(
-            f'<p style="margin:0 0 2px 10px;color:{SOFT}">{i}. {esc(s)}</p>' for i, s in enumerate(p["route"], 1)
+            f'<p style="margin:0 0 2px 10px;color:{SOFT}">{i}. {paint(s, v)}</p>' for i, s in enumerate(p["route"], 1)
         )
-        out.append(row("How we win", f"<b>{esc(p['win_condition'])}</b>", INK) + steps)
-        out.append(row("They want", esc(p["enemy_wants"])))
-        out.append(row("Next objective", f"<b>{esc(p['objective'])}</b>", INK))
-        out.append(row("As a team", esc(p["team_tactic"])))
-        out.append(row("Fight", f"{esc(p['fight'])} Kill first: <b>{esc(p['kill_first'])}</b>."))
+        out.append(row("How we win", f"<b>{paint(p['win_condition'], v)}</b>", INK) + steps)
+        out.append(row("They want", paint(p["enemy_wants"], v)))
+        out.append(row("Next objective", f"<b>{paint(p['objective'], v)}</b>", INK))
+        out.append(row("As a team", paint(p["team_tactic"], v)))
+        out.append(row("Fight", f"{paint(p['fight'], v)} Kill first: <b>{paint(p['kill_first'], v)}</b>."))
         if p["respect"] != "none":
-            out.append(row("Respect", f"<b>{esc(p['respect'])}</b>: {esc(p['respect_why'])}"))
-        out.append(row("Your job", esc(p["my_job"])))
-        out.append(row("On the map", esc(p["map_move"])))
-        if p["next_item"] != "unknown":
-            cost, gold = p.get("item_cost"), v["gold"]
-            need = ""
-            if cost and gold is not None:
-                need = " (buy now)" if gold >= cost else f" ({cost - gold} gold to go)"
-            out.append(row("Build", f"<b>{esc(p['next_item'])}</b>{need}: {esc(p['item_why'])}"))
-        out.append(row("Avoid", esc(p["avoid"])))
-    elif not compact:
+            out.append(row("Respect", f"<b>{paint(p['respect'], v)}</b>: {paint(p['respect_why'], v)}"))
+        out.append(row("Your job", paint(p["my_job"], v)))
+        out.append(row("On the map", paint(p["map_move"], v)))
+        out.append(build_row(v))
+        out.append(row("Avoid", paint(p["avoid"], v)))
+    else:
         out.append(row("Plan", "working out how this line-up wins"))
-    if v["soon"]:
-        out.append(row("Soon", " · ".join(f"{esc(n)} {t // 60}:{t % 60:02d}" for n, t in v["soon"])))
-    if history and not compact and v["history"]:
+    out.append(soon_row(v))
+    if history and v["history"]:
         out.append(f'<p style="margin:6px 0 2px 0;color:{DIM}">Earlier calls</p>')
         for at, text in reversed(v["history"][-history:]):
-            out.append(f'<p style="margin:0 0 1px 0;color:{DIM}">{esc(at)}&nbsp; {esc(text)}</p>')
-    if not compact:
-        out.append(f'<p style="margin:6px 0 0 0;color:{DIM}">You: {esc(v["you"])} · wrong hero? Ctrl+Alt+N</p>')
+            out.append(f'<p style="margin:0 0 1px 0;color:{DIM}">{esc(at)}&nbsp; {paint(text, v)}</p>')
+    known = "from Dota" if v["exact"] else "wrong hero? Ctrl+Alt+N"
+    out.append(f'<p style="margin:6px 0 0 0;color:{DIM}">You: {esc(v["you"])} · {known}</p>')
     return "".join(out)
+
+
+class Ticker(QWidget):
+    """A few lines of text that move up one line at a time and hold still in between, round and round."""
+
+    GLIDE = 0.4  # seconds one move takes
+
+    def __init__(self, parent, font, lines, hold):
+        super().__init__(parent)
+        self.lines, self.hold = lines, max(1.0, hold)
+        self.doc = QTextDocument(self)
+        self.doc.setDefaultFont(font)
+        self.doc.setDocumentMargin(0)
+        self.tops, self.line, self.moved_at, self.offset = [0.0], 0, time.monotonic(), 0.0
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(40)
+
+    def set_text(self, text, restart):
+        self.doc.setTextWidth(self.width())
+        self.doc.setHtml(text)
+        self.tops, block = [], self.doc.begin()
+        while block.isValid():
+            top = self.doc.documentLayout().blockBoundingRect(block).top()
+            self.tops += [top + block.layout().lineAt(i).y() for i in range(block.layout().lineCount())]
+            block = block.next()
+        self.tops = self.tops or [0.0]
+        if restart or self.line >= len(self.tops):
+            self.jump(0)
+        self.update()
+
+    def moves(self):
+        return len(self.tops) > self.lines
+
+    def jump(self, line):
+        self.line, self.moved_at = line % len(self.tops), time.monotonic()
+        self.offset = self.tops[self.line]
+        self.update()
+
+    def tick(self):
+        if not self.moves() or not self.isVisible():
+            return
+        t = time.monotonic() - self.moved_at - self.hold
+        if t < 0:
+            return  # holding still: nothing to draw
+        here = self.tops[self.line]
+        there = self.tops[self.line + 1] if self.line + 1 < len(self.tops) else self.doc.size().height()
+        if t >= self.GLIDE:
+            self.jump(self.line + 1)
+        else:
+            x = t / self.GLIDE
+            self.offset = here + (there - here) * x * x * (3 - 2 * x)
+            self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setClipRect(self.rect())
+        p.translate(0, -self.offset)
+        self.doc.drawContents(p)
+        if self.moves():  # the start follows the end, without a jump
+            p.translate(0, self.doc.size().height())
+            self.doc.drawContents(p)
 
 
 class Overlay(QWidget):
@@ -101,22 +242,36 @@ class Overlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setWindowTitle("Dota Flow")
-        self.coach, self.cfg, self.compact, self.hidden = coach, cfg["overlay"], False, False
-        self.size_pt, self.shown = self.cfg["font_size"], None
-        self.label = QLabel(self)
+        self.coach, self.cfg, self.small, self.hidden = coach, cfg["overlay"], True, False
+        self.size_pt, self.shown, self.last_call = self.cfg["font_size"], None, None
+        self.family = "Segoe UI" if sys.platform == "win32" else QGuiApplication.font().family()
+        self.inner = self.cfg["width"] - 2 * PAD
+        self.setFixedWidth(self.cfg["width"])
+        self.label = QLabel(self)  # the full panel, and every state outside a match
         self.label.setWordWrap(True)
         self.label.setTextFormat(Qt.TextFormat.RichText)
-        family = "Segoe UI" if sys.platform == "win32" else QGuiApplication.font().family()
-        self.label.setFont(QFont(family, self.size_pt))
-        box = QVBoxLayout(self)
-        box.setContentsMargins(14, 11, 14, 8)
-        box.addWidget(self.label)
-        self.setFixedWidth(self.cfg["width"])
+        self.label.setFont(self.font_at(self.size_pt))
+        self.plan_line, self.now_line = QLabel(self), QLabel(self)
+        for w in (self.plan_line, self.now_line):
+            w.setTextFormat(Qt.TextFormat.RichText)
+        lines = max(1, self.cfg.get("lines", 2))
+        self.ticker = Ticker(self, self.font_at(self.size_pt), lines, self.cfg.get("scroll_seconds", 3))
+        for w in (self.label, self.plan_line, self.now_line, self.ticker):
+            shadow = QGraphicsDropShadowEffect(w)
+            shadow.setBlurRadius(5)
+            shadow.setOffset(0, 1)
+            shadow.setColor(SHADOW)
+            w.setGraphicsEffect(shadow)
         self.hotkey.connect(self.on_hotkey)
         if not preview:
             self.timer = QTimer(self)
             self.timer.timeout.connect(self.refresh)
             self.timer.start(200)
+
+    def font_at(self, size, bold=False):
+        font = QFont(self.family, size)
+        font.setBold(bold)
+        return font
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -127,13 +282,63 @@ class Overlay(QWidget):
         p.setPen(QPen(QColor(255, 255, 255, 22)))
         p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 10, 10)
 
+    def one_line(self, v, label, name, text, size, ink, badge=""):
+        """Fit text on exactly one line: a smaller font first, then an ellipsis. Returns True if it was cut."""
+        small = QFontMetrics(self.font_at(self.size_pt))
+        room = self.inner - small.horizontalAdvance(f"{name}   ")
+        for s in range(size, self.size_pt - 1, -1):
+            metrics = QFontMetrics(self.font_at(s, True))
+            free = room - (metrics.horizontalAdvance(f"  {badge}    ") if badge else 0)
+            if metrics.horizontalAdvance(text) <= free:
+                break
+        short = metrics.elidedText(text, Qt.TextElideMode.ElideRight, free)
+        flag = f"{badge_html(badge)}&nbsp; " if badge else ""
+        shown = esc(short) if ink == DIM else paint(short, v)  # old advice loses its colours
+        label.setText(
+            f'<span style="color:{DIM};font-size:{self.size_pt}pt">{name}</span>&nbsp; '
+            f'<span style="font-size:{s}pt">{flag}<b style="color:{ink}">{shown}</b></span>'
+        )
+        return short != text
+
+    def show_view(self, v):
+        """Put a view on the panel. Only redraws what changed."""
+        small_panel = self.small and v["live"] and not v["review"]
+        for w in (self.plan_line, self.now_line, self.ticker):
+            w.setVisible(small_panel)
+        self.label.setVisible(not small_panel)
+        if not small_panel:
+            text = render(v, self.size_pt, self.cfg.get("history", 3))
+            if text != self.shown:
+                self.shown = text
+                self.label.setText(text)
+                height = self.label.heightForWidth(self.inner)
+                self.label.setGeometry(PAD, 10, self.inner, height)
+                self.setFixedHeight(height + 20)
+            return
+        content = small(v, self.cfg.get("history", 3))
+        if content == self.shown:
+            return
+        self.shown = content
+        plan, now, danger, stale, rows = content
+        cut = self.one_line(v, self.plan_line, "Plan", plan, self.size_pt + 1, INK)
+        extra = row("Plan", paint(plan, v)) if cut else ""
+        word = DANGER[danger][1] if not stale else ""
+        if self.one_line(v, self.now_line, "Now", now, self.size_pt + 4, DIM if stale else INK, word):
+            extra += row("Now", paint(now, v))
+        y = 8
+        for w, size in ((self.plan_line, self.size_pt + 1), (self.now_line, self.size_pt + 4)):
+            height = QFontMetrics(self.font_at(size, True)).height()
+            w.setGeometry(PAD, y, self.inner, height)
+            y += height + 3
+        line = QFontMetrics(self.font_at(self.size_pt)).lineSpacing()
+        self.ticker.setGeometry(PAD, y + 1, self.inner, line * self.ticker.lines + 1)
+        # A new call starts the scrolling over, so the newest information comes first.
+        self.ticker.set_text(extra.replace(GAP, "margin:0") + rows, restart=now != self.last_call)
+        self.last_call = now
+        self.setFixedHeight(y + line * self.ticker.lines + 10)
+
     def refresh(self):
-        text = render(self.coach.view(), self.compact, self.size_pt, self.cfg.get("history", 6))
-        if text != self.shown:
-            self.shown = text
-            self.label.setText(text)
-            inner = self.cfg["width"] - 28
-            self.setFixedHeight(self.label.heightForWidth(inner) + 20)
+        self.show_view(self.coach.view())
         self.place()
         if self.isVisible() == self.hidden:
             self.setVisible(not self.hidden)
@@ -175,7 +380,7 @@ class Overlay(QWidget):
         if name == "hide":
             self.hidden = not self.hidden
         elif name == "compact":
-            self.compact = not self.compact
+            self.small, self.shown = not self.small, None
         elif name == "plan":
             self.coach.ask_plan("the player asked for a fresh plan")
         elif name in ("good", "bad"):

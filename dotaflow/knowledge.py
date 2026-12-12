@@ -80,6 +80,12 @@ class Knowledge:
                 out.append(f"{a['dname']}: {desc[:limit]}")
         return out
 
+    def spell_name(self, key, hero):
+        """The printed name of one of this hero's abilities, or None for event toys and hidden slots."""
+        self.abilities(hero)  # loads the files once
+        a = _ABILITIES["a"].get(key, {})
+        return a.get("dname") if key in _ABILITIES["h"].get(f"npc_dota_hero_{hero}", {}).get("abilities", []) else None
+
     def ability_names(self, hero):
         return [a.split(":")[0] for a in self.abilities(hero)][:6]
 

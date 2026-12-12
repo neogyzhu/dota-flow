@@ -14,6 +14,21 @@ Facts from outside the repo, with sources. Checked on 2026-12-11 unless noted. U
 - **Not found:** any Valve statement approving or banning screen-reading coaches. Treat the risk as real and unknown.
 - GSI is Valve's own feature (needs `-gamestateintegration` since 2022-03-11).
 
+## What GSI sends to a player in a match (checked 2026-12-12)
+
+From other projects' captures, not our own test. Strongest source: a [real 15-block capture](https://github.com/Freshair129/kohbor/blob/main/crates/kohbor-gsi/tests/captured/in-progress-fifteen.json)
+of a Radiant player at 8:47.
+
+- **Own hero, exact:** gold, GPM, KDA, last hits, level, health, mana, position, items, ability cooldowns, buyback, stuns and silences.
+- **Match:** clock, score, day or night, paused. Own team's buildings with health.
+- **`minimap` block:** allied heroes and *visible* enemy heroes by name with position, towers of both sides, creeps, wards, outposts.
+  This led to decision 0006. World position to minimap picture is a straight line, within 1.3 px on 18 towers.
+- **Empty for a player:** `draft`, `roshan`, `couriers`, `neutralitems`. Nothing on enemy items, levels, health or respawn time.
+- **Conflicts:** [one project](https://github.com/mystery4f/oh-my-dota2/blob/main/docs/TODO.md) got no minimap data at all. Valve has
+  [open reports](https://github.com/ValveSoftware/Dota2-Gameplay/issues/28802) of wrong creep positions in it.
+  [Another](https://github.com/muhamuttaqien/dota-ai-assistant) says not to judge enemy towers from it.
+- **Spectators** get full data on all players ([source](https://github.com/xzion/dota2-gsi)). Not checked for replays.
+
 ## Competitors
 
 | | Input | Notes |

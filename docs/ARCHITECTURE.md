@@ -4,6 +4,8 @@
 capture.py --frame--> eyes.py --facts--> state.py (Match) --text--> brain.py --JSON--> overlay.py
  screen/video          exact matching      history, events           llama.cpp on        click-through
                                                                      127.0.0.1:8091      window
+gsi.py <--Dota's own data--^ (wins where it covers a fact)
+
                        knowledge.py + data/ --line-ups, items, timers--^      recorder.py saves everything
 ```
 
@@ -11,14 +13,25 @@ capture.py --frame--> eyes.py --facts--> state.py (Match) --text--> brain.py --J
 
 | Thread | Does | Speed |
 |---|---|---|
-| `watch` | grabs frames, finds deaths, health, towers, minimap heroes, items; raises triggers | up to 10 per second, capped near half a core |
-| `react` | asks the model to read HUD numbers (every 4 s) and make a call (every 9 s, or at once on a trigger) | model slot 1 |
+| `watch` | grabs frames, finds deaths, health, towers, minimap heroes, items; raises triggers; merges Dota's feed | up to 10 per second, capped near half a core |
+| `react` | makes a call (every 9 s, or at once on a trigger); reads HUD numbers only while GSI is silent | model slot 1 |
 | `think` | asks for the full strategy (every 75 s, after deaths and towers, or on request) | model slot 2 |
 | Qt main | draws `coach.view()` five times a second; never waits for the model | |
 
 Triggers: a death, the player's respawn, a tower falling, or losing 30% health in two seconds.
 
-## How a fact gets in
+## Two sources, one Match
+
+`gsi.Feed` listens on 127.0.0.1:8092 and keeps the newest `Snapshot`. The `watch` thread merges it (`Match.set_feed`), so only one thread
+combines the two sources. Who decides what is in decision 0006. The rules that make them agree:
+
+- GSI wins for what it covers: own hero, numbers, items, cooldowns, clock, own life, own towers. The screen is not asked for those.
+- GSI names repair the top bar: a portrait that can't be on that team is dropped, and the only gap is filled.
+- An icon is never trusted to change teams: illusions carry other heroes' names. The first claim stands.
+- Silence for 12 s (`lose_feed`): cooldowns and own team positions are dropped, not shown as old truth. The HUD reading starts again.
+- Spectating: one player is coached, the first one selected. Ctrl+Alt+N changes it.
+
+## How a fact gets in from the screen
 
 - **Heroes**: top-bar portraits against Valve's art. Needs a score above 0.74 and a 0.1 lead, twice in a row.
 - **Deaths**: greyed portrait, three looks in a row. Unrecognised heroes still count as alive.

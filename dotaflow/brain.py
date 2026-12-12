@@ -16,7 +16,7 @@ SLOW = {"read": 8, "call": 12, "plan": 40, "review": 60}  # seconds after which 
 RULES = """You coach one Dota 2 player live, in the middle of a match on patch {patch}. You think like a top-ranked \
 captain: you read the map, count who is alive, and turn every advantage into an objective.
 
-You get FACTS measured from the screen, and pictures. The FACTS are correct: never contradict them. If something is \
+You get FACTS measured from the game, and pictures. The FACTS are correct: never contradict them. If something is \
 unknown, do not guess it.
 
 How good players decide:
@@ -26,6 +26,7 @@ How good players decide:
 - Push out the side lanes before a fight or Roshan, so the enemy has to choose.
 - Strong early line-ups must take towers and the map before they fall off. Line-ups that scale trade, defend and farm safely.
 - A core farms the safest open part of the map and joins fights he wins. A support gives vision, saves and starts kills.
+- A spell or item that FACTS list as not ready cannot be used now. Never build a call on it.
 - Low health or mana, or no escape: heal or leave first. Never tell a player under attack to stand still.
 - Around Roshan and high ground: vision first, then bait, then commit. Never go up high ground without an advantage.
 
@@ -69,6 +70,7 @@ is a full sentence that names heroes, spells or places from THIS match:
 - win_condition: the way we win this game: which heroes, which fight or objective, by what time (max 24 words)
 - enemy_wants: how they win if we do nothing (max 20 words)
 - route: three steps in order, each a concrete objective, from now until their base falls (max 14 words each)
+- headline: win_condition in one line: our key hero or combo, the enemy or weakness it uses, and what we take (max 10 words)
 - objective: the next thing to take, and when (max 14 words)
 - team_tactic: how the five of us move and what each group does (max 24 words)
 - fight: who starts, with which spell, who follows, what we save (max 24 words)
@@ -82,7 +84,7 @@ is a full sentence that names heroes, spells or places from THIS match:
 - avoid: the mistake that would lose this game (max 16 words)
 
 Example from a DIFFERENT match, for style only:
-{{"matchup": "We are stronger until about 25 minutes with Axe and Jakiro; their Medusa takes over later.", "win_condition": "Axe catches Medusa before her third item, then Jakiro takes two towers per won fight.", "enemy_wants": "Stall behind Keeper of the Light's wave clear until Medusa is too big to kill.", "route": ["Kill mid tower with the next siege wave", "Smoke into their jungle and catch Medusa", "Roshan, then high ground with Aegis"]}}"""
+{{"matchup": "We are stronger until about 25 minutes with Axe and Jakiro; their Medusa takes over later.", "win_condition": "Axe catches Medusa before her third item, then Jakiro takes two towers per won fight.", "enemy_wants": "Stall behind Keeper of the Light's wave clear until Medusa is too big to kill.", "route": ["Kill mid tower with the next siege wave", "Smoke into their jungle and catch Medusa", "Roshan, then high ground with Aegis"], "headline": "Axe catches Medusa before 25 minutes, Jakiro takes towers"}}"""
 
 REVIEW = """The match is over. Coach the player on their game as {hero}.
 
@@ -147,6 +149,7 @@ def plan_schema(enemies, items):
         win_condition=text(190),
         enemy_wants=text(170),
         route={"type": "array", "items": text(120), "minItems": 3, "maxItems": 3},
+        headline=text(70),
         objective=text(120),
         team_tactic=text(190),
         fight=text(190),
@@ -304,7 +307,9 @@ class Brain:
         """Ask, and ask once more if the answer names heroes who are not in this match."""
         for _ in range(2):
             out = self.ask(kind, schema, user, *args)
-            strangers = self.kb.foreign_heroes(" ".join(str(v) for v in out.values()), [*m.heroes, m.me])
+            strangers = self.kb.foreign_heroes(
+                " ".join(str(v) for v in out.values()), [*m.heroes, *m.team(), *m.team(False), m.me]
+            )
             if not strangers:
                 return out
             step(kind.upper(), f"answer rejected: it names {', '.join(strangers)}, who is not in this match")

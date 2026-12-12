@@ -17,7 +17,7 @@ superseding record and say why.
 
 ## What the owner has decided
 
-- Screenshots are the input, not Valve's Game State Integration (0001).
+- Two inputs: Dota's own data feed (GSI) for exact own-hero facts, screenshots for the rest. Each covers for the other (0006).
 - The AI makes the calls. No rule-based tips shown as coaching (0002).
 - Advice must go well beyond timers and item reminders: tactics, team strategy, routes to winning.
 - Runs locally on a Windows gaming PC. The owner develops on a Mac and plays on Windows.
@@ -37,7 +37,7 @@ start.bat        # Windows: play with the coach
 
 ## Layout
 
-- `capture.py` frames in. `eyes.py` exact image matching. `state.py` facts, history, events.
+- `capture.py` frames in. `gsi.py` Dota's data feed. `eyes.py` exact image matching. `state.py` facts, history, events.
 - `knowledge.py` + `data/` Dota knowledge. `brain.py` prompts, schemas, model calls.
 - `coach.py` threads and timing. `overlay.py` the window. `recorder.py` training data.
 - `install.py` downloads the runtime and models. All under `dotaflow/`.
@@ -45,7 +45,8 @@ start.bat        # Windows: play with the coach
 ## Hard rules
 
 Player safety: these protect users' Steam accounts, and `tests/test_safety.py` enforces them.
-- Only read pixels that are on the monitor. Never read Dota's memory, files or network traffic,
+- Two inputs only: pixels on the monitor, and what Dota sends us through GSI. We write one file into Dota's folder, our GSI
+  settings (0006), and nothing else. Never read Dota's memory, files or network traffic,
   and never inject into or hook its process.
 - Never send input to the game: no key presses, clicks, macros or automation.
 - Never hide from the game or from anti-cheat. If a feature needs hiding, we don't build it.

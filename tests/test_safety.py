@@ -27,3 +27,11 @@ def test_no_forbidden_apis():
 def test_no_safety_promises():
     text = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "dotaflow").rglob("*.py"))
     assert not re.search(r"vac.safe|undetect|ban.?proof", text, re.I)
+
+
+def test_data_feed_stays_on_this_pc_and_asks_only_for_what_we_use():
+    from dotaflow import gsi
+
+    assert gsi.HOST == "127.0.0.1"
+    # No draft (opponent scouting), no other players' blocks, no chat events.
+    assert set(gsi.BLOCKS) == {"provider", "map", "player", "hero", "abilities", "items", "buildings", "minimap"}

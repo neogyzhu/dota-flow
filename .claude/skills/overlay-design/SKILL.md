@@ -11,11 +11,13 @@ The player is fighting. Every pixel competes with the game, and reading costs at
 
 - **One glance, one action.** The live call is the biggest thing on screen, 12 words at most, starting
   with a verb: "Back off: three missing, no buyback."
-- **Order by urgency.** Now, then how we win, then the next fight, then map, then build, then timers.
-  Position never changes, so players learn where to look.
-- **Calm by default.** No motion unless the call changed. One short fade, 200 ms or less, never a
-  flash, bounce or sound by default. Colour means danger and nothing else.
-- **Readable over anything.** Text sits on a dark panel, never directly on the game. Check it over
+- **Four lines (owner's choice).** Line 1 is the plan in one line, line 2 the live call. Both never move. Two
+  lines below scroll through the rest: one line at a time, standing still between moves, and back to the
+  top when a new call comes. The full panel is behind Ctrl+Alt+C.
+- **Calm by default.** Nothing else moves. Never a flash, bounce or sound by default.
+- **Colour helps find things (owner's choice).** One meaning each: green our heroes, light red enemies, gold
+  items and money, blue times and objectives. Danger is a filled label, never only a colour.
+- **Readable over anything.** Text sits on a light-dark panel (62%) and every letter has a shadow. Check it over
   snow, night and a bright fight. At least 10 pt at 1080p; strong contrast for body text.
 - **Out of the way.** Click-through always. Never take focus. Never cover the top bar, minimap,
   hero panel, shop or kill feed. The shop opens on the right: compact mode must stay above it.

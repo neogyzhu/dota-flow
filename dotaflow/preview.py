@@ -6,9 +6,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
-from .overlay import Overlay, render
+from .overlay import Overlay
 
 PLAN = {
+    "headline": "Fight around Chronosphere and take towers before 25 minutes",
     "win_condition": "Group at 20 minutes around Faceless Void's Chronosphere and take towers while their carry is still weak.",
     "enemy_wants": "Stall until Sven has Black King Bar, then take one big fight.",
     "route": [
@@ -38,7 +39,8 @@ CALL = {
 BASE = {
     "status": "Live", "live": True, "clock": "14:16", "numbers": "5 v 3 alive", "call": CALL, "call_age": 3, "plan": PLAN,
     "gold": 2917, "soon": [("siege creep wave", 44), ("Tormentor spawns", 44), ("power rune", 104)], "review": None, "ms": {}, "look_ms": 0,
-    "you": "Faceless Void", "known": 10, "problem": None,
+    "you": "Faceless Void", "known": 10, "problem": None, "exact": True,
+    "words": (("Faceless Void", "Viper", "Necrophos", "Tidehunter", "Witch Doctor"), ("Sven", "Lion", "Dragon Knight"), ("Black King Bar",)),
     "history": [("11:02", "Back off: Sven and Lion are missing"), ("11:40", "Farm the triangle until the siege wave"),
                 ("12:15", "Ward the top Roshan entrance with Witch Doctor"), ("12:58", "Push top so they have to answer it"),
                 ("13:20", "Heal at the base before the next wave"), ("13:49", "Smoke with Tidehunter and catch Lion mid")],
@@ -57,8 +59,10 @@ REVIEW = {
 def render_shot(cfg, background=None):
     app = QApplication.instance() or QApplication([])
     coach = SimpleNamespace(source=SimpleNamespace(rect=None), mask=None)
+    scrolled = BASE | {"call": CALL | {"danger": "medium"}}
     states = [
-        (BASE, False),
+        (BASE, True),
+        (scrolled, True),
         (
             BASE | {"call": CALL | {"danger": "high", "call": "Back off: three missing, no buyback"}, "call_age": 30},
             True,
@@ -80,15 +84,20 @@ def render_shot(cfg, background=None):
     if background:
         p.drawImage(canvas.rect(), QImage(background))
     x = 1920 - cfg["overlay"]["width"] - cfg["overlay"]["margin_right"]
-    for view, compact in states:
+    y = cfg["overlay"]["margin_top"]
+    for view, small in states:
         o = Overlay(coach, cfg, preview=True)
-        o.label.setText(render(view, compact, o.size_pt))
-        o.setFixedHeight(o.label.heightForWidth(cfg["overlay"]["width"] - 28) + 20)
+        o.small = small
         o.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        o.show_view(view)
+        if view is scrolled:
+            o.ticker.jump(4)
         o.show()
         app.processEvents()
-        p.drawPixmap(x, cfg["overlay"]["margin_top"], o.grab())
-        x -= cfg["overlay"]["width"] + 20
+        if y + o.height() > 780:  # next column
+            x, y = x - cfg["overlay"]["width"] - 20, cfg["overlay"]["margin_top"]
+        p.drawPixmap(x, y, o.grab())
+        y += o.height() + 16
     p.end()
     canvas.save("overlay.png")
     print("wrote overlay.png")

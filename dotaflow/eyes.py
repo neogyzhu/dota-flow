@@ -284,6 +284,9 @@ class HealthMeter:
         now = time.monotonic() if now is None else now
         if not width or not self.full:
             return None, 0.0
-        pct = min(1.0, width / self.full)
+        return self.track(min(1.0, width / self.full), now)
+
+    def track(self, pct, now):
+        """Remember the last two seconds of health. Returns it with how much was lost in that time."""
         self.history = [(t, p) for t, p in self.history if now - t < 2.0] + [(now, pct)]
         return pct, max(p for _, p in self.history) - pct

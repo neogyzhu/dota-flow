@@ -1,6 +1,6 @@
 # 0001 Screenshots are the input
 
-2026-12-11. Decided by the owner.
+2026-12-11. Decided by the owner. **Superseded by 0006**: we now use both.
 
 **Decision.** The coach sees the game through screen capture. We don't use Game State Integration.
 

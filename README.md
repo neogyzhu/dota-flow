@@ -3,7 +3,7 @@
 A local AI coach for Dota 2. It watches your screen and shows live calls, team strategy and a route to winning in a
 transparent window at the top right. Everything runs on your PC.
 
-**Read this first:** Valve has not approved this. It only looks at the screen, but Valve has said that applications reading data
+**Read this first:** Valve has not approved this. It looks at the screen and uses Game State Integration, a Dota feature for sending match data to other programs. But Valve has said that applications reading data
 from the Dota client during a match can lead to a permanent ban. Try it on a recorded video first. Playing with it is at your own risk.
 
 ## Windows
@@ -11,13 +11,23 @@ from the Dota client during a match can lead to a permanent ban. Try it on a rec
 1. Download or clone this folder, then double-click `setup.bat` (about 4-8 GB of downloads, once).
 2. Try it safely: `start.bat demo C:\path\to\match.mp4` with a recording of one of your matches.
 3. In Dota: Settings, Video, choose **Borderless Window**, and keep the minimap on the left.
-4. Double-click `start.bat`, then play. It finds your hero and starts coaching within about 20 seconds.
+4. In Steam: right-click Dota 2, Properties, Launch Options, add `-gamestateintegration`. Restart Dota.
+5. Double-click `start.bat`, then play or open a replay.
+
+Step 4 lets Dota tell the coach your exact hero, gold, items and cooldowns. Setup adds one small settings file to Dota for this;
+`start.bat gsi --remove` takes it out. Without step 4 the coach reads those numbers from the screen, which is slower.
+
+## The panel
+
+Line 1 is the plan and line 2 is what to do now; they stay put. The two lines below scroll through the reason, what your team
+should do, your job, the next fight, what to build and the timers. Green is your team, light red is the enemy, gold is items and money,
+blue is times and objectives. A yellow CAREFUL or red DANGER label means you are likely to die soon.
 
 | Ctrl+Alt+ | |
 |---|---|
 | N | wrong or missing hero: step to the next one |
 | H | hide or show |
-| C | compact or full |
+| C | small panel or everything at once |
 | P | new plan now |
 | G / B | good call / bad call (becomes training data) |
 | Q | quit |
@@ -31,14 +41,15 @@ the model was asked and its answer.
 
 | Line | Means |
 |---|---|
+| GSI | what Dota itself sends. "nothing from Dota yet" means step 4 above is missing |
 | EYES | what was found in the screenshots, summed up every 10 seconds |
-| READ | the hero name and numbers the model read, and which hero it thinks you are |
+| READ | the hero name and numbers the model read. Only used while Dota sends nothing |
 | WAIT | what is missing before coaching can start |
 | STATE | something happened: a death, a tower, a big hit, the match is ready |
 | CALL / PLAN / REVIEW | why the model was asked, what it said and how long it took |
 | ERROR | something failed, with the reason |
 
-The folder `debug` holds the latest pictures the model was given. If the hero name isn't readable in
+The folder `debug` holds the latest pictures the model was given, and the newest data from Dota without names or ids. If the hero name isn't readable in
 `debug\1-numbers-and-hero-name.png`, the model can't read it either.
 
 - Tell it your hero: `start.bat run --hero "Crystal Maiden"`, or Ctrl+Alt+N during the match.

@@ -1,5 +1,6 @@
 """Runs the coach: one thread watches, one reacts, one plans. The overlay only reads `view()`."""
 
+import json
 import threading
 import time
 
@@ -7,15 +8,20 @@ import cv2
 
 from .config import DEBUG
 from .eyes import Eyes, HealthMeter, to1080
+from .gsi import redacted
 from .state import Match, mmss
 from .trace import error, step
 
 
 class Coach:
-    def __init__(self, cfg, kb, source, brain, recorder, hero=None):
+    def __init__(self, cfg, kb, source, brain, recorder, hero=None, feed=None):
         self.cfg, self.kb, self.source, self.brain, self.rec = cfg, kb, source, brain, recorder
+        self.feed, self.fed = feed, None  # Dota's data feed, and its newest snapshot while it is sending
+        self.feed_seen, self.waited_for_feed = (0, 0.0), None
+        self.match_id, self.over = None, None  # Dota's ids: the current match, and the one that ended
         self.eyes = Eyes(kb)
         self.match = Match(kb)
+        self.item_names = tuple(i["dname"] for i in kb.items.values())
         self.hero = self.match.me_override = hero  # chosen by the player with --hero
         self.problem = None
         self.meter = HealthMeter()
@@ -50,6 +56,72 @@ class Coach:
         self.status = text
         step("WAIT", text, every=10)
 
+    # ---------- Dota's own data ----------
+    def take_feed(self):
+        """Merge Dota's newest data into the match. Runs on the watch thread, next to what the screen shows."""
+        if not self.feed:
+            return
+        s, before = self.feed.latest(), self.fed
+        if s is before:
+            return
+        self.fed = s
+        if s is None:
+            step("GSI", "Dota went silent. Reading numbers from the screen until it is back")
+            self.match.lose_feed()
+            return
+        if before is None:
+            step("GSI", "Dota is sending data: your hero, numbers, items and cooldowns are exact now")
+        if s.state == "over" and self.over != s.match:
+            step("GSI", "Dota says the match is over")
+            self.over = s.match
+            self.finish()
+        elif s.state == "live":
+            if self.match_id and s.match and s.match != self.match_id:
+                step("GSI", "a different match started")
+                self.finish()
+            self.match_id = s.match or self.match_id
+            m = self.match
+            m.set_feed(s)
+            if m.own and m.own.alive and m.read.get("hp") is not None and m.read.get("hp_max"):
+                self.health(m, *self.meter.track(m.read["hp"] / m.read["hp_max"], s.at))
+            if m.triggers:
+                self.wake.set()
+        elif before and before.state == "live":
+            step("GSI", "you left the match")
+            self.match.lose_feed()
+
+    @property
+    def feed_live(self):
+        return bool(self.fed and self.fed.state == "live")
+
+    def log_feed(self):
+        """One summary every 10 seconds, and a hint when Dota sends nothing during a match."""
+        now, (count, at) = time.monotonic(), self.feed_seen
+        if not self.feed or now - at < 10:
+            return
+        self.feed_seen = (self.feed.count, now)
+        if self.fed:
+            s, m = self.fed, self.match
+            what = {"none": "no match running", "over": "match over"}.get(s.state)
+            if not what:
+                who = self.kb.name(m.own.hero) if m.own else "nobody selected"
+                mode = "spectating" if s.spectating else "playing"
+                what = f"{mode} as {who}, {sum(map(len, m.roster.values()))}/10 heroes named"
+                what += f", {len(s.places)} on the minimap" if s.has_map else ", no minimap data (using the screen)"
+            step("GSI", f"{self.feed.count - count} updates in 10 s, {self.feed.size // 1024} KB each | {what}")
+            if self.cfg.get("debug", {}).get("pictures"):
+                DEBUG.mkdir(exist_ok=True)
+                text = json.dumps(redacted(s.raw), indent=1)
+                (DEBUG / "4-dota-data.json").write_text(text, encoding="utf-8")
+        elif self.in_match and not self.feed.count:
+            step(
+                "GSI",
+                "nothing from Dota yet, so numbers are read from the screen. To fix it: in Steam, right-click Dota 2, "
+                "Properties, Launch Options, add  -gamestateintegration  and restart Dota",
+                every=120,
+                key="no feed",
+            )
+
     # ---------- thread 1: eyes ----------
     def watch(self):
         cv2.setNumThreads(2)  # leave the processor to the game
@@ -59,6 +131,8 @@ class Coach:
         while not self.stop.wait(0.001):
             t = time.monotonic()
             raw = self.source.grab()
+            self.take_feed()
+            self.log_feed()
             if raw is None:
                 if getattr(self.source, "done", False):
                     self.finish()
@@ -78,20 +152,16 @@ class Coach:
             m = self.match
 
             if tick % 10 == 0 and not all(m.heroes):
-                names = self.eyes.heroes(f) if width else [None] * 10
+                names = self.eyes.heroes(f) if width or self.feed_live else [None] * 10
                 # The same answer twice in a row before we believe a portrait.
                 if candidate:
                     sure = [a if a == b else None for a, b in zip(names, candidate)]
-                    if sum(map(bool, sure)) >= 2:
-                        with m.lock:
-                            before = list(m.heroes)
-                            m.heroes = [old or new for old, new in zip(m.heroes, sure)]
-                            m.place_me()
-                        if m.heroes != before:
-                            self.log_draft(m)
+                    if sum(map(bool, sure)) >= 2 and m.add_portraits(sure):
+                        self.log_draft(m)
                 candidate = names
 
-            if any(m.heroes) and (width or any(self.eyes.dead(f))):
+            ended = self.fed and self.fed.state == "over"
+            if self.feed_live or (not ended and any(m.heroes) and (width or any(self.eyes.dead(f)))):
                 if not self.in_match:
                     step("EYES", "match found")
                 self.in_match, lost = True, None
@@ -145,20 +215,25 @@ class Coach:
 
     def look(self, m, f, width, tick):
         m.set_dead(self.eyes.dead(f))
-        m.health, drop = self.meter.update(width)
-        if drop > 0.3 and m.health_drop <= 0.3:
-            m.event(f"You lost {drop:.0%} health in two seconds")
-        m.health_drop = drop
+        if not m.own:  # the bar on screen is of whatever unit is selected, so Dota's own number is better
+            self.health(m, *self.meter.update(width))
         if tick % 5 == 0:
             m.set_towers(self.eyes.towers(f))
-            m.set_positions(self.eyes.map_heroes(f, [h for h in m.heroes if h and not m.is_dead(h)]))
-        if tick % 60 == 0 and width:
+            if not (self.feed_live and self.fed.has_map):
+                m.set_positions(self.eyes.map_heroes(f, [h for h in m.heroes if h and not m.is_dead(h)]))
+        if tick % 60 == 0 and width and not m.own:
             items = self.eyes.inventory(f)
             if items and items != m.items:
                 step("EYES", "items: " + ", ".join(map(self.kb.item_name, items)))
             m.items = items or m.items
         if m.triggers:
             self.wake.set()
+
+    def health(self, m, pct, drop):
+        m.health = pct
+        if drop > 0.3 and m.health_drop <= 0.3:
+            m.event(f"You lost {drop:.0%} health in two seconds and have {pct:.0%} left")
+        m.health_drop = drop
 
     def finish(self):
         m, self.in_match, self.frame = self.match, False, None
@@ -190,7 +265,9 @@ class Coach:
             self.review = None
             now = time.monotonic()
             urgent = bool(m.triggers) and m.ready()
-            if not urgent and now - read_at >= b["read_every"]:
+            if m.own:
+                self.problem = None
+            elif not urgent and now - read_at >= b["read_every"]:
                 read_at = now
                 self.read(m, f, now)
             if not m.ready():
@@ -201,7 +278,7 @@ class Coach:
                 step("STATE", f"ready: you are {self.kb.name(m.me)} on {m.side}. Coaching starts")
             self.status = "Live"
             now = time.monotonic()
-            if urgent or now - call_at >= b["call_every"]:
+            if urgent or (now - call_at >= b["call_every"] and not (m.paused and m.calls)):
                 call_at = now
                 self.make_call(m, f)
             self.wake.wait(0.25)
@@ -273,7 +350,11 @@ class Coach:
                 self.stop.wait(0.3)
                 continue
             age = time.monotonic() - planned_at
-            due = owner is not m or age >= self.cfg["brain"]["plan_every"] or (self.plan_now.is_set() and age > 20)
+            due = (
+                owner is not m
+                or (age >= self.cfg["brain"]["plan_every"] and not m.paused)
+                or (self.plan_now.is_set() and age > 20)
+            )
             if due:
                 reason, self.plan_reason = self.plan_reason, None
                 self.plan_now.clear()
@@ -298,6 +379,9 @@ class Coach:
         step("STATE", f"you said you are {self.kb.name(hero)}" if hero else "no heroes recognised yet to choose from")
         self.ask_plan("the player corrected their hero")
 
+    def names(self, heroes):
+        return tuple(self.kb.name(h) for h in heroes)
+
     def rate(self, good):
         calls = self.match.calls
         if calls:
@@ -321,6 +405,8 @@ class Coach:
             "you": self.kb.name(m.me) if m.me else "",
             "known": sum(map(bool, m.heroes)),
             "problem": self.problem,
+            "exact": m.own is not None,
+            "words": (self.names(m.team()), self.names(m.team(False)), self.item_names),  # to colour them
             "ms": dict(self.brain.ms),
             "look_ms": self.look_ms,
         }

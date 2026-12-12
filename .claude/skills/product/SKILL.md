@@ -14,13 +14,13 @@ glance at the window. After a match they have two minutes. Design for those two 
 
 1. Which moment is it for: the glance, the dead time (respawning, walking), or after the match?
 2. What does the player do differently because of it? If nothing changes, cut it.
-3. Can we know it from visible pixels, reliably? If not, what happens when we are wrong?
+3. Can we know it from the screen or GSI, reliably? If not, what happens when we are wrong?
 4. Does it cross a hard rule in `CLAUDE.md`? Then no, whatever the upside.
 5. Do Dota Plus or the other overlays already do it well? Being the fourth to show rune timers is not a reason to buy.
 
 ## Where we can win
 
-Competitors (see `docs/RESEARCH.md`) use GSI, which mostly covers the player's own hero. We see the
+Competitors (see `docs/RESEARCH.md`) use mostly GSI. We combine it with the screen (0006), so we also see the
 whole screen: both line-ups, deaths, towers and the minimap. So our edge is **team-level judgement**:
 how this line-up wins, what to take after a kill, when to refuse a fight. Second edge: private and
 local, no per-use API cost. Spend effort there first.

@@ -3,6 +3,11 @@
 [eyes]
 fps = 10             # screen checks per second (health, deaths, minimap). Lower this first if Dota loses FPS.
 
+[gsi]
+enabled = true       # let Dota send exact numbers for your hero; the screen covers the rest
+port = 8092
+dota_path = ""       # only if Dota isn't found by itself, for example 'D:\SteamLibrary\steamapps\common\dota 2 beta'
+
 [brain]
 url = "http://127.0.0.1:8091/v1"   # any OpenAI-compatible server works here, including Seppia
 start_server = true                # false = you run your own server at the url above
@@ -13,11 +18,13 @@ plan_every = 75      # seconds between full strategy updates
 
 [overlay]
 width = 540
-opacity = 0.82
+opacity = 0.62       # how dark the background is: 0 is clear, 1 is solid. The letters have their own shadow
 margin_top = 70
 margin_right = 12
 font_size = 10
-history = 6          # earlier calls listed at the bottom; 0 hides them
+lines = 2            # scrolling lines under the two fixed ones
+scroll_seconds = 3   # how long the scrolling lines stand still before moving up one
+history = 3          # earlier calls at the end; 0 hides them
 
 [debug]
 everything = false   # true: also print the full facts and questions sent to the model

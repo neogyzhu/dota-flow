@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import tarfile
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import httpx
 
@@ -20,7 +22,7 @@ LLAMA = "b13171"
 GITHUB = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA}/"
 CONSTANTS = "https://raw.githubusercontent.com/odota/dotaconstants/master/build/"
 CDN = "https://cdn.cloudflare.steamstatic.com"
-PINS = json.loads((__import__("pathlib").Path(__file__).parent / "data" / "pins.json").read_text())
+PINS = json.loads((Path(__file__).parent / "data" / "pins.json").read_text())
 
 
 def nvidia():
@@ -163,6 +165,78 @@ def install_assets(refresh=False):
                 ASSETS / "popularity" / f"{h['name'][14:]}.json",
             )
             time.sleep(1.1)
+
+
+# ---------- Dota's data feed ----------
+FEED_FILE = "gamestate_integration/gamestate_integration_dotaflow.cfg"
+
+
+def steam_folders():
+    """Where Steam may be installed."""
+    if sys.platform == "win32":
+        import winreg
+
+        for root, key, name in (
+            (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+        ):
+            try:
+                with winreg.OpenKey(root, key) as k:
+                    yield Path(winreg.QueryValueEx(k, name)[0])
+            except OSError:
+                pass
+        yield Path(r"C:\Program Files (x86)\Steam")
+    else:
+        yield Path.home() / "Library/Application Support/Steam"
+        yield Path.home() / ".steam/steam"
+
+
+def dota_folder(chosen=""):
+    """Dota's `game/dota/cfg` folder, or None. Steam can keep games on several drives."""
+    libraries = []
+    for steam in steam_folders():
+        libraries.append(steam)
+        listing = steam / "steamapps" / "libraryfolders.vdf"
+        if listing.is_file():
+            text = listing.read_text(encoding="utf-8", errors="replace")
+            libraries += [Path(p.replace("\\\\", "\\")) for p in re.findall(r'"path"\s+"([^"]+)"', text)]
+    options = [Path(chosen)] if chosen else []
+    options += [x / "steamapps" / "common" / "dota 2 beta" for x in libraries]
+    return next((cfg for o in options if (cfg := o / "game" / "dota" / "cfg").is_dir()), None)
+
+
+def feed_token():
+    """A password between Dota's settings file and us, so no other program can feed us false data."""
+    path = RUNTIME / "gsi_token.txt"
+    if not path.exists():
+        RUNTIME.mkdir(exist_ok=True)
+        path.write_text(secrets.token_hex(16))
+    return path.read_text().strip()
+
+
+def install_feed(cfg):
+    """Add our settings file to Dota, the only file we ever write there. Returns what happened."""
+    from .gsi import config_text
+
+    folder = dota_folder(cfg["gsi"]["dota_path"])
+    if not folder:
+        return "not found"
+    path, text = folder / FEED_FILE, config_text(cfg["gsi"]["port"], feed_token())
+    if path.is_file() and path.read_text(encoding="utf-8") == text:
+        return "ready"
+    try:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError as e:
+        return f"not written: {e}"
+    return "added"
+
+
+def remove_feed(cfg):
+    folder = dota_folder(cfg["gsi"]["dota_path"])
+    if folder:
+        (folder / FEED_FILE).unlink(missing_ok=True)
+    return folder
 
 
 class Server:

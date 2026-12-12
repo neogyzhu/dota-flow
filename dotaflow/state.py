@@ -32,6 +32,10 @@ class Match:
         self.heroes = [None] * 10
         self.dead = [False] * 10
         self._dead_count = [0] * 10
+        self.roster = {"Radiant": [], "Dire": []}  # names Dota told us, which may not have a portrait slot yet
+        self.own = None  # gsi.Player: exact data about our hero, while Dota is sending it
+        self.me_fed = None  # our hero according to Dota
+        self.exact_sides, self.everyone, self.paused = set(), False, False
         self.me_votes, self.name_read = Counter(), None
         self.me_override = None
         self.map_side = None
@@ -52,14 +56,17 @@ class Match:
     # ---------- identity ----------
     @property
     def me(self):
-        if self.me_override:
-            return self.me_override
+        if self.me_fed or self.me_override:
+            return self.me_fed or self.me_override
         # The most-read name wins, so clicking on another hero for a moment does no harm.
         top = self.me_votes.most_common(1)
         return top[0][0] if top else None
 
     @property
     def side(self):
+        for side, names in self.roster.items():
+            if self.me in names:
+                return side
         if self.me in self.heroes:
             return "Radiant" if self.heroes.index(self.me) < 5 else "Dire"
         return self.map_side
@@ -67,10 +74,13 @@ class Match:
     def team(self, ours=True):
         if not self.side:
             return []
-        first = (self.side == "Radiant") == ours
-        return [h for h in (self.heroes[:5] if first else self.heroes[5:]) if h]
+        side = self.side if ours else "Dire" if self.side == "Radiant" else "Radiant"
+        seen = [h for h in (self.heroes[:5] if side == "Radiant" else self.heroes[5:]) if h]
+        return (seen + [h for h in self.roster[side] if h not in seen])[:5]
 
     def is_dead(self, hero):
+        if self.own and hero == self.me:
+            return not self.own.alive
         return hero in self.heroes and self.dead[self.heroes.index(hero)]
 
     def ready(self):
@@ -105,7 +115,10 @@ class Match:
             options = [h for h in self.heroes if h]
             if options:
                 i = options.index(self.me) + 1 if self.me in options else 0
+                if self.me_fed and not self.everyone:
+                    return self.me_fed  # Dota itself told us: nothing to correct
                 self.me_override = options[i % len(options)]
+                self.me_fed = None
                 self.plan = None
                 self.calls.clear()
             return self.me_override
@@ -114,6 +127,8 @@ class Match:
     def clock(self, now=None):
         if not self._clock:
             return None
+        if self.paused:
+            return self._clock[0]
         return self._clock[0] + (time.monotonic() if now is None else now) - self._clock[1]
 
     def event(self, text, trigger=True):
@@ -124,30 +139,149 @@ class Match:
             if trigger:
                 self.triggers.append(text)
 
+    # ---------- Dota's data feed ----------
+    def set_feed(self, s):
+        """Merge what Dota sent. It is exact, so it wins over the screen for everything it covers."""
+        with self.lock:
+            p, joined = self._followed(s), s.spectating and not self.everyone
+            self.paused, self.everyone = s.paused, s.spectating
+            if s.clock is not None:
+                self._clock = (s.clock, s.at)
+            self.read |= {k: v for k, v in s.score.items() if v is not None}
+            for side, names in s.roster.items():
+                other = self.roster["Dire" if side == "Radiant" else "Radiant"]
+                for n in names:  # an illusion can carry the other team's hero, so the first claim stands
+                    if n not in self.roster[side] + other and len(self.roster[side]) < 5:
+                        self.roster[side].append(n)
+            if p:
+                if self.me_fed != p.hero:
+                    if self.me and self.me != p.hero:
+                        step("GSI", f"Dota says you are {self.kb.name(p.hero)}, not {self.kb.name(self.me)}")
+                        self.plan = None
+                        self.calls.clear()
+                    self.me_fed = p.hero
+                before, self.own, self.map_side = self.own, p, p.side
+                self.read |= {k: v for k, v in p.numbers.items() if v is not None}
+                self.items = [k for k, _ in p.items + p.stored]
+                self._match_portraits()
+                if p.hero in self.heroes:
+                    self.dead[self.heroes.index(p.hero)] = not p.alive
+                if before and before.hero == p.hero and before.alive != p.alive:
+                    self._life(p.hero, not p.alive)
+            self._match_portraits()
+            if self.everyone:
+                for i, h in enumerate(self.heroes):
+                    if h in s.players and h != self.me and self.dead[i] == s.players[h].alive:
+                        self.dead[i] = not s.players[h].alive
+                        if not joined:  # who was dead when we started watching is not news
+                            self._life(h, self.dead[i])
+            for side, names in s.towers.items():
+                first = side not in self.exact_sides
+                self.exact_sides.add(side)
+                for t in self.standing[side] - names:
+                    self.standing[side].discard(t)
+                    if not first or (side, t) in self._tower_up:
+                        self._tower_fell(side, t)
+                self.standing[side] = set(names)
+                self._tower_up |= {(side, t) for t in names}
+            self._know_towers()
+            if s.places:
+                self.set_positions({h: self._nearest(h, spots) for h, spots in s.places.items()}, s.at)
+                self.icons_work = s.has_map
+            self._sample(s.at)
+
+    def lose_feed(self):
+        """Dota went silent. Drop what would go stale; the screen takes over from here."""
+        with self.lock:
+            # Enemies stay "last seen" where they were. Our own team isn't missing, we just can't see it any more.
+            self.seen = {h: at for h, at in self.seen.items() if h in self.team(False)}
+            self.icons_work = False
+            self.own, self.paused, self.everyone = None, False, False
+            self.exact_sides = set()
+
+    def _followed(self, s):
+        """The player we coach. When spectating: the player's choice, or the first hero they selected."""
+        if not s.spectating:
+            return next(iter(s.players.values()), None)
+        top = [h for h, _ in self.me_votes.most_common(1)]
+        chosen = [p.hero for p in s.players.values() if p.selected]
+        return next((s.players[h] for h in (self.me_fed, self.me_override, *chosen, *top) if h in s.players), None)
+
+    def _nearest(self, hero, spots):
+        """Illusions share the hero's name. Keep following the icon closest to where the hero was."""
+        x, y, _ = self.seen.get(hero, (*spots[0], 0))
+        return min(spots, key=lambda p: (p[0] - x) ** 2 + (p[1] - y) ** 2)
+
+    def _match_portraits(self):
+        """Use Dota's names to correct portraits the screen got wrong and to fill one it could not recognise."""
+        for side, first in (("Radiant", 0), ("Dire", 5)):
+            slots, names = range(first, first + 5), self.roster[side]
+            for i in slots:
+                if self.heroes[i] and not self.possible(i, self.heroes[i]):
+                    step("GSI", f"slot {i + 1} looked like {self.kb.name(self.heroes[i])}, who is not on that team")
+                    self.heroes[i] = None
+            left = [n for n in names if n not in self.heroes]
+            gaps = [i for i in slots if not self.heroes[i]]
+            if self.everyone or len(left) == len(gaps) == 1:
+                for i, n in zip(gaps, left):
+                    self.heroes[i] = n
+                    step("STATE", f"{self.kb.name(n)} fills unrecognised slot {i + 1}")
+
+    def possible(self, slot, hero):
+        """Does this portrait fit with the names Dota gave us?"""
+        ours, other = ("Radiant", "Dire") if slot < 5 else ("Dire", "Radiant")
+        return hero not in self.roster[other] and (hero in self.roster[ours] or len(self.roster[ours]) < 5)
+
+    def add_portraits(self, found):
+        """Heroes recognised in the top bar. Returns True if anything is new."""
+        with self.lock:
+            before = list(self.heroes)
+            for i, h in enumerate(found):
+                if h and not self.heroes[i] and h not in self.heroes and self.possible(i, h):
+                    self.heroes[i] = h
+            self._match_portraits()
+            self.place_me()
+            return self.heroes != before
+
+    def _tower_fell(self, side, t):
+        self.event(f"{'Our' if side == self.side else 'Enemy'} {t} tower fell")
+
+    def _know_towers(self):
+        # Until every tower was either seen or missing long enough, we don't know the map yet.
+        self.towers_known = all((s, t) in self._tower_up for s in TOWERS for t in self.standing[s])
+
+    def _life(self, h, died):
+        """A hero died or came back."""
+        me, who = h == self.me, self.kb.name(h)
+        if died and me and self.clock() is not None:
+            self.deaths.append((self.clock(), self._death_context()))
+        if died:
+            text = "You died" if me else f"{'Ally' if h in self.team() else 'Enemy'} {who} died"
+            self.event(f"{text} ({self.numbers_in_words()})")
+        else:
+            self.event("You respawned" if me else f"{who} respawned", trigger=me)
+
     def set_dead(self, flags):
         with self.lock:
             for i, d in enumerate(flags):
                 h = self.heroes[i]
+                if self.everyone or (self.own and h == self.me):
+                    continue  # Dota tells us exactly
                 self._dead_count[i] = self._dead_count[i] + 1 if d != self.dead[i] else 0
                 if h and self._dead_count[i] >= self.DEAD_TICKS:
                     self.dead[i], self._dead_count[i] = d, 0
-                    who = "You" if h == self.me else self.kb.name(h)
-                    ours = h in self.team()
-                    if d and h == self.me and self.clock() is not None:
-                        self.deaths.append((self.clock(), self._death_context()))
-                    if d:
-                        text = "You died" if h == self.me else f"{'Ally' if ours else 'Enemy'} {who} died"
-                        self.event(f"{text} ({self.numbers_in_words()})")
-                    else:
-                        self.event("You respawned" if h == self.me else f"{who} respawned", trigger=h == self.me)
+                    self._life(h, d)
 
     def set_towers(self, result, now=None):
         if not result:
             return
         now = time.monotonic() if now is None else now
         with self.lock:
-            self.map_side = result["side"]
+            if not self.own:
+                self.map_side = result["side"]
             for side, names in result["standing"].items():
+                if side in self.exact_sides:
+                    continue
                 for t in TOWERS[side]:
                     key = (side, t)
                     if t in names:
@@ -157,9 +291,8 @@ class Match:
                     elif t in self.standing[side] and now - self._tower_gone.setdefault(key, now) > self.TOWER_GONE:
                         self.standing[side].discard(t)
                         if key in self._tower_up:  # towers lost before we started are not news
-                            self.event(f"{'Our' if side == self.side else 'Enemy'} {t} tower fell")
-            # Until every tower was either seen or missing long enough, we don't know the map yet.
-            self.towers_known = all((s, t) in self._tower_up for s in TOWERS for t in self.standing[s])
+                            self._tower_fell(side, t)
+            self._know_towers()
 
     def set_positions(self, found, now=None):
         now = time.monotonic() if now is None else now
@@ -194,10 +327,13 @@ class Match:
                     self.read[k] = r[k]
             if isinstance(r.get("tp"), int) and 0 <= r["tp"] <= 9:  # more than that is the cooldown, not the count
                 self.read["tp"] = r["tp"]
-            c = self.clock(now)
-            if c is not None and c > 0 and (not self.samples or c - self.samples[-1]["clock"] >= 60):
-                keys = ("level", "last_hits", "deaths", "gold")
-                self.samples.append({"clock": c, "items": len(self.items)} | {k: self.read.get(k) for k in keys})
+            self._sample(now)
+
+    def _sample(self, now):
+        c = self.clock(now)
+        if c is not None and c > 0 and (not self.samples or c - self.samples[-1]["clock"] >= 60):
+            keys = ("level", "last_hits", "deaths", "gold")
+            self.samples.append({"clock": c, "items": len(self.items)} | {k: self.read.get(k) for k in keys})
 
     # ---------- for the match review ----------
     def _death_context(self):
@@ -266,6 +402,27 @@ class Match:
         ago = now - t
         return f"near {place_name(x, y)}" if ago < 3 else f"MISSING {int(ago)}s, last seen near {place_name(x, y)}"
 
+    def _own_kit(self, own):
+        kb = self.kb
+        items = [kb.item_name(k) + (f" (cooldown {cd} s)" if cd else "") for k, cd in own.items]
+        out = ["YOUR ITEMS " + (", ".join(items) or "none")]
+        if own.stored:
+            out.append("IN BACKPACK OR STASH, not usable now: " + ", ".join(kb.item_name(k) for k, _ in own.stored))
+        ready, waiting = [], []
+        for key, level, cooldown, castable, passive in own.spells:
+            name = kb.spell_name(key, own.hero)
+            if not name or not level or passive:
+                continue  # cosmetics, hidden, not learned, or nothing to press
+            if cooldown:
+                waiting.append(f"{name} ({cooldown} s)")
+            elif castable or not own.alive:
+                ready.append(name)
+            else:
+                waiting.append(f"{name} (no mana or disabled)")
+        if ready or waiting:
+            out.append(f"YOUR SPELLS ready: {', '.join(ready) or 'none'}; not ready: {', '.join(waiting) or 'none'}")
+        return out
+
     def facts(self):
         with self.lock:
             now, r, kb = time.monotonic(), self.read, self.kb
@@ -281,8 +438,11 @@ class Match:
             if r.get(ours) is not None and r.get(theirs) is not None:
                 out.append(f"KILLS us {r[ours]} - {r[theirs]} them")
             out.append(f"ALIVE {self.numbers_in_words()}")
-            me = [f"YOU are {kb.name(self.me)} on {self.side}" + (", DEAD right now" if self.is_dead(self.me) else "")]
-            if self.health is not None:
+            own = self.own
+            me = [f"YOU are {kb.name(self.me)} on {self.side}"]
+            if self.is_dead(self.me):
+                me.append("DEAD right now" + (f", back in {own.respawn} s" if own and own.respawn else ""))
+            elif self.health is not None:
                 me.append(f"health {self.health:.0%}")
             elif r.get("hp") is not None and r.get("hp_max"):
                 me.append(f"health {r['hp'] / r['hp_max']:.0%}")
@@ -295,9 +455,19 @@ class Match:
                 me.append(f"KDA {r['kills']}/{r['deaths']}/{r.get('assists', '?')}")
             if r.get("tp") == 0:
                 me.append("NO teleport scroll")
+            elif own and own.tp_cooldown:
+                me.append(f"teleport on cooldown for {own.tp_cooldown} s")
+            if own and own.buyback and c and c > 900:
+                cost, wait = own.buyback
+                rich = (r.get("gold") or 0) >= cost
+                ready = f"not for {mmss(wait)}" if wait else "ready" if rich else "too expensive now"
+                me.append(f"buyback {ready} ({cost} gold)")
             me.append(self.where(self.me, now) if self.me in self.seen else "position unknown")
             out.append(", ".join(me))
-            out.append("YOUR ITEMS " + (", ".join(map(kb.item_name, self.items)) or "none recognised"))
+            if own:
+                out += self._own_kit(own)
+            else:
+                out.append("YOUR ITEMS " + (", ".join(map(kb.item_name, self.items)) or "none recognised"))
             for title, team in (("OUR TEAMMATES", self.team()), ("THEIR HEROES (enemies)", self.team(False))):
                 who = [f"{kb.name(h)} {self.where(h, now)}" for h in team if h != self.me]
                 if len(team) < 5:

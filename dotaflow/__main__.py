@@ -11,7 +11,9 @@ from .trace import step
 
 NOTICE = """
 BEFORE YOU PLAY WITH THIS
-Dota Flow only looks at your screen. It does not read the game's memory, change its files or press keys.
+Dota Flow looks at your screen and listens to Game State Integration, a feature Dota has for sending match data to other
+programs. For that it adds one small settings file to your Dota folder (remove it with:  start.bat gsi --remove).
+It does not read the game's memory, change the game or press keys.
 But Valve has NOT approved it. Valve has said that running an application that reads data from the Dota client
 while you play can lead to a permanent ban, and has not said how that applies to tools like this one.
 You can try it with no risk to your account on a recorded video first:  start.bat demo C:\\path\\to\\video.mp4
@@ -48,12 +50,33 @@ def start_server(cfg, brain):
     return server
 
 
+def data_feed(args, cfg):
+    """Add or remove the settings file that makes Dota send us its data."""
+    from . import install
+
+    if getattr(args, "remove", False):
+        folder = install.remove_feed(cfg)
+        print("Removed. Also set  enabled = false  under [gsi] in config.toml." if folder else "Dota 2 was not found.")
+        return
+    result = install.install_feed(cfg)
+    if result == "not found":
+        step("GSI", "Dota 2 was not found. Set dota_path under [gsi] in config.toml. Until then: screen only")
+    elif result == "added":
+        step("GSI", "added our settings file to Dota. Restart Dota if it is open")
+    else:
+        step("GSI", f"settings file in Dota: {result}")
+    if result in ("added", "ready"):
+        step("GSI", "Dota also needs the launch option  -gamestateintegration  (Steam, Dota 2, Properties)")
+
+
 def setup(args, cfg):
     from . import install
 
     size = install.pick_model(cfg["brain"]["model"])
     gpu = install.nvidia()
     print(f"Graphics card: {f'NVIDIA with {gpu[0]:.0f} GB' if gpu else 'no NVIDIA card found'}. Model size: {size}")
+    if cfg["gsi"]["enabled"]:
+        data_feed(args, cfg)
     print("1/3 Dota art and data")
     install.install_assets(args.refresh)
     print("2/3 AI model (a few GB, resumes if interrupted)")
@@ -113,7 +136,15 @@ def play(args, cfg):
     step("START", f"model setting: {cfg['brain']['model']}, knowledge for patch {kb.timers['patch']}")
     server = start_server(cfg, brain)
     step("START", "the model is ready")
-    coach = Coach(cfg, kb, source, brain, Recorder(cfg["record"]["enabled"] and not demo), hero)
+    feed = None
+    if cfg["gsi"]["enabled"] and not demo:  # a video has nothing to do with the Dota running now
+        from .gsi import Feed
+        from .install import feed_token
+
+        data_feed(args, cfg)
+        feed = Feed(cfg["gsi"]["port"], feed_token())
+        feed = feed if feed.start() else None
+    coach = Coach(cfg, kb, source, brain, Recorder(cfg["record"]["enabled"] and not demo), hero, feed)
     try:
         if demo and args.headless:
             return headless(coach)
@@ -149,6 +180,8 @@ def play(args, cfg):
         app.exec()
     finally:
         coach.stop.set()
+        if feed:
+            feed.close()
         if server:
             server.close()
 
@@ -230,6 +263,8 @@ def main():
     a.add_argument("path")
     a = sub.add_parser("shot", help="render the overlay to overlay.png")
     a.add_argument("path", nargs="?")
+    a = sub.add_parser("gsi", help="make Dota send us its match data (adds one settings file to Dota)")
+    a.add_argument("--remove", action="store_true", help="take that file out again")
     for a in sub.choices.values():
         a.add_argument("--model", choices=["2b", "4b", "9b"], help="override the model size in config.toml")
     args = p.parse_args()
@@ -237,6 +272,7 @@ def main():
     cfg["brain"]["model"] = args.model or cfg["brain"]["model"]
     trace.setup(getattr(args, "everything", False) or cfg.get("debug", {}).get("everything", False))
     commands = {"run": play, "demo": play, "setup": setup, "eval": evaluate, "calibrate": calibrate, "shot": shot}
+    commands["gsi"] = data_feed
     commands[args.command](args, cfg)
 
 
