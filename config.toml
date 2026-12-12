@@ -1,0 +1,22 @@
+# Dota Flow settings. Change a value, save, restart.
+
+[eyes]
+fps = 10             # screen checks per second (health, deaths, minimap). Lower this first if Dota loses FPS.
+
+[brain]
+url = "http://127.0.0.1:8091/v1"   # any OpenAI-compatible server works here, including Seppia
+start_server = true                # false = you run your own server at the url above
+model = "auto"                     # auto | 2b | 4b | 9b
+read_every = 4       # seconds between reads of gold, level, clock, KDA
+call_every = 9       # seconds between live calls when nothing dramatic happens
+plan_every = 75      # seconds between full strategy updates
+
+[overlay]
+width = 390
+opacity = 0.82
+margin_top = 70
+margin_right = 12
+font_size = 10
+
+[record]
+enabled = true       # saves frames + advice + your ratings to sessions/ (your future training data)

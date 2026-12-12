@@ -1,0 +1,131 @@
+# hero | strongest phase | tags | how it wins | how to beat it
+# tags: init stun save push tf pick split late early rosh heal illu global burst tank wave inv
+# This file is the coach's strategic knowledge. Edit it freely: changes apply on the next start.
+antimage|late|split late wave|farms fast, split pushes and dodges fights until his items are done, then cleans up|force 5v5 fights and objectives before 25 min, chain-stun him, do not chase
+axe|early|init stun early tank|blinks in, Calls clumped heroes and Culls low targets|stay spread, save disables for after Call, kite him once Call is down
+bane|any|stun pick save|locks one hero with Grip and Nightmare for a sure kill|interrupt Fiend's Grip at once with any stun, keep vision on him
+bloodseeker|early|early pick rosh|Ruptures and hunts low-health heroes, snowballs tempo|stay above half health and near allies, stun him when he dives; only if Ruptured, stop walking and teleport out
+crystal_maiden|early|stun tf|lane control, mana for the team, channelled ult from fog|very slow and fragile: jump her first, interrupt Freezing Field
+drow_ranger|mid|push late|ranged damage aura, shreds towers and Roshan with a frontline|jump her: she loses her ult when enemies are close
+earthshaker|any|init stun tf burst|blink Echo Slam on clumped units, Fissure blocks and counter-initiates|never clump near creeps or illusions, scout for him with wards
+juggernaut|mid|early push rosh heal|Omnislash on isolated targets, Healing Ward sieges|fight next to your creeps so Omnislash splits, kill the Healing Ward, buy Ghost Scepter
+mirana|any|stun pick global inv|long arrows into team invisibility ganks|stand behind creeps, carry detection after Moonlight Shadow
+morphling|late|late burst|shifts stats to survive, bursts, late-game monster|stun him through the shift, lower mana, fight before he is farmed
+nevermore|mid|push rosh tf|snowballs from mid with raze and armour reduction, takes towers fast|gank early, jump him: he has no escape
+phantom_lancer|late|late illu split|overwhelms with illusions and mana burn|area damage and cleave, fight him early, find the real one
+puck|mid|init tf pick|Dream Coil holds a team in place, very hard to catch|silence or instant stun, save BKB for after Coil
+pudge|any|pick tank|hooks isolate one hero and win the map from fog|keep creeps between you and him, ward his hook spots, avoid dark river edges
+razor|early|early push tank|steals damage in a long duel and walks at towers|break the link range at once, do not duel him
+sand_king|mid|init tf wave stun|blink Epicenter into grouped teams, clears waves|spread out, stun him during the channel, ward blink angles
+storm_spirit|mid|pick burst|flies onto lone backline heroes and kills them|instant disables and silence, drain mana, move in pairs
+sven|mid|late rosh stun burst|cleaves farm quickly, wins one huge God's Strength fight, early Roshan|kite while the ult runs, dispel or disarm him, fight while it is down
+tiny|mid|burst stun init|Avalanche Toss kills one hero instantly, hits buildings hard later|walk with an ally, keep vision of him
+vengefulspirit|any|stun save pick|swaps enemies into her team or saves allies|place the carry behind others, punish her after Swap
+windrunner|mid|pick push stun|Shackle plus Focus Fire on lone heroes and towers|do not line up with trees or allies, disarm, armour
+zuus|mid|burst tf global|long-range damage in every fight and global finishing|fragile with no escape: jump him, buy magic resistance
+kunkka|mid|tf stun init|Torrent-Boat combos and cleave in long fights|dodge X combo, spread, dispel X mark
+lina|mid|burst stun push|huge burst and fast attacks on towers|no escape: gank her, BKB through the combo
+lion|any|stun pick burst|two disables plus Finger kills one target|very fragile: initiate on him first, spread his targets
+shadow_shaman|any|stun push pick|locks one hero, Serpent Wards take towers and Roshan|kill the wards, jump him before Shackles, never give free sieges
+slardar|early|init stun rosh early|fast blink stun, armour reduction melts heroes and Roshan|dispel Corrosive Haze, kite, contest early Roshan
+tidehunter|mid|init tf stun tank|Ravage wins any clumped fight|spread, bait Ravage, fight freely while it is on cooldown
+witch_doctor|any|stun tf heal|bouncing stun and Death Ward in long fights|interrupt the ward, spread so the cask cannot bounce
+lich|any|tf save|lane control, Frost Shield saves and Chain Frost in choke points|spread out, do not fight in tight areas, dispel shield
+riki|mid|inv pick|invisible kills on supports and silence cloud|detection on every support, group, area stuns
+enigma|mid|init tf push|Black Hole wins the fight that decides the game, eidolons push|keep one stun out of the hole, ward blink angles, spread
+tinker|mid|split wave burst global|pushes lanes endlessly and wins through map pressure|hunt him in trees, force objectives 5v4, instant stuns
+sniper|late|late wave|out-ranges everything behind a frontline, defends high ground|jump him with blink or invisibility, flank, never walk straight at him
+necrolyte|mid|heal tf tank|long fights with healing aura and Reaper's Scythe|burst and anti-heal, stay above half health near him
+warlock|mid|tf heal push|Golem and Fatal Bonds decide grouped fights|spread so Bonds does little, fight while Golem is down
+beastmaster|mid|init push stun|Roar through BKB on a key hero, auras and boars take towers|clear units, keep vision of his blink, defend early towers together
+queenofpain|mid|burst tf|mobile burst in the mid game|fall-off late: survive and out-scale, silence and stun after Blink
+venomancer|early|tf push|slow damage-over-time fights and wards sieging early|jump him, dispel, fight in short bursts
+faceless_void|late|late init tf|Chronosphere on two or more heroes with allied damage|spread, save heroes outside Chrono, fight while it is down
+skeleton_king|mid|late stun tank push|reliable stun and second life, strong push with skeletons|burn mana to stop Reincarnation, kite after the first death
+death_prophet|early|push tf early|groups early, Exorcism takes towers one after another|kite Exorcism, clear waves, fight while it is down
+phantom_assassin|late|late burst pick|critical hits on fragile heroes|armour, evasion piercing, stun when she lands, punish before BKB
+pugna|early|push burst early|very early tower damage, Nether Ward punishes casters|burst him first, kill the ward, defend towers early
+templar_assassin|mid|burst rosh push|lanes hard, takes Roshan early, kills through armour reduction|damage over time breaks her shield, contest Roshan timing
+viper|early|early tank push|wins lane and walks at towers early|weak late: avoid long duels, out-scale, hit when his ult is down
+luna|mid|push late rosh illu wave|fast farm, aura damage melts towers and Roshan|jump her early, spread against Eclipse, BKB
+dragon_knight|mid|push tank stun|hard to kill frontline that takes towers in dragon form|slow: kite him, fight while the form is down, magic damage
+dazzle|any|save heal tf|Shallow Grave keeps the carry alive in armour fights|kill or silence Dazzle first, do not waste burst into Grave
+rattletrap|early|init pick stun|hooks from far and traps one hero in Cogs|carry Force Staff, keep allies close, vision
+leshrac|mid|push tf burst early|melts towers and grouped heroes mid game|burst him, magic resistance, stun: he must stand close
+furion|any|split push global|appears everywhere, takes towers, makes the map unplayable|force 5v5 objectives, instant stun when he shows, carry TPs
+life_stealer|mid|late tank rosh|Rage ignores magic, infests an initiator and eats tanky heroes|kite during Rage, physical burst, Ghost Scepter
+dark_seer|mid|tf wave init split|Vacuum Wall combos turn fights, pushes waves with Ion Shell|spread, hold BKB for the combo, avoid choke points
+clinkz|mid|pick push inv|deletes lone supports and towers|detection, group up, instant disable
+omniknight|any|save heal|Guardian Angel and heals make physical carries lose|use magic damage, dispel, bait the ult and disengage
+enchantress|early|push early heal|creeps push early, hard to fight one on one|burst and Break, group early
+huskar|early|early burst tank|fights at low health, wins early and takes Roshan fast|Break, anti-heal, kite, do not feed him early
+night_stalker|early|early pick init|dominates the first nights by hunting|group and ward at night, take objectives in daytime
+broodmother|early|push split early|floods a lane and takes towers alone|area damage and detection, send two heroes early
+bounty_hunter|early|pick inv early|Track gold snowballs the team|detection, dust, dispel Track, group
+weaver|mid|pick split|hard to kill, harasses backline|detection plus instant stun, burst through Time Lapse
+jakiro|any|push tf stun wave|slows, Ice Path and Liquid Fire on towers|leave Macropyre, BKB, jump him
+batrider|mid|init pick|Lasso drags a key hero into his team|Linken or positioning, spread, vision of his blink
+chen|early|push early heal global|creep army takes early towers|kill the creeps, gank him, defend together
+spectre|late|late global tank|Haunts fights anywhere and out-scales everyone|end early: take map and high ground before 35 min
+ancient_apparition|any|tf global|Ice Blast denies all healing in fights|jump him, do not commit when blasted, spread
+doom_bringer|mid|pick tank stun|Doom removes one key hero from the fight|buy Linken, keep the key hero back until Doom is used
+ursa|early|early rosh burst|very early Roshan and close-range kills|kite, Ghost Scepter, ward Roshan early
+spirit_breaker|early|init pick global early|charges lone heroes across the map|group, stun him on arrival, carry TPs to counter
+gyrocopter|mid|tf wave late|area damage in grouped mid-game fights|spread, jump him, split the map
+alchemist|mid|late tank push rosh|out-farms everyone and hits early item timings|fight him before his items, heal reduction, take map early
+invoker|mid|tf burst pick global|combines long-range spells, controls the mid game|jump or silence him, BKB through the combo
+silencer|mid|tf global|Global Silence wins the opening of a fight|dispels (Manta, Lotus, BKB), pressure him early
+obsidian_destroyer|mid|tf burst late|huge single-hit damage and Astral save|jump him, BKB, deplete mana
+lycan|mid|push split rosh|fast tower and Roshan timings in wolf form|instant stuns, fight when the form is down, clear waves
+brewmaster|mid|init tf tank|Primal Split locks a fight for a long time|walk away from Split, fight afterwards
+shadow_demon|any|save pick|Disruption saves or sets up kills, purges|jump him first, avoid illusion copies of your carry
+lone_druid|mid|push late rosh|bear takes towers and Roshan|kite the bear, kill the druid, clear waves
+chaos_knight|mid|stun late illu burst|one huge illusion fight with a reliable stun|area damage, fight while Phantasm is down, mana burn
+meepo|early|early push split|snowballs levels and takes over early|area damage and stuns, do not give early kills, BKB
+treant|any|save tf global stun|heals towers and allies globally, Overgrowth in fights|BKB, fight away from trees, pick off alone
+ogre_magi|any|stun tank early|wins lanes, buffs a carry with Bloodlust|ignore him, kill the buffed carry
+undying|early|early heal tank tf|Tombstone and strength steal win early brawls|kill or leave the Tombstone, avoid early brawls, out-scale
+rubick|any|stun save tf|steals the best enemy spell|jump him first, use a weak spell last before he can steal
+disruptor|any|tf pick|Static Storm with Kinetic Field traps a team|force staff out, spread, BKB early
+nyx_assassin|mid|inv pick stun burst|kills or disables one hero from invisibility|detection, do not hit him in Carapace, group
+naga_siren|late|late split illu push|illusions push all lanes, Song resets or starts fights|force early fights, area damage on illusions
+keeper_of_the_light|mid|wave push|clears waves forever and controls tempo by range|jump him, push several lanes at once
+wisp|any|save global heal|relocates a partner for kills and saves|stun during Tether, kill Io first, vision on arrivals
+visage|mid|push stun burst|birds take towers and kill one hero|kill the birds, gank before he has levels
+slark|mid|pick late inv|hunts lone heroes, steals stats, heals out of vision|group, instant chain stun, detection and vision at his position
+medusa|late|late tank wave|very late monster, hard to kill, area damage|mana burn, end or take map before 35 min, jump
+troll_warlord|late|late rosh stun|wins one-on-one, very fast Roshan|kite Battle Trance, Ghost Scepter, ward Roshan
+centaur|mid|init stun tank tf|blink stun and Stampede across the map|kite, Break, do not hit him needlessly
+magnataur|mid|init stun tf|Reverse Polarity on a clumped team, Empower on carry|spread out, ward blink angles, fight while RP is down
+shredder|mid|tank wave split|hard to kill, clears waves, pure damage|Break, silence, mana burn, armour does little
+bristleback|mid|tank early|walks at you through long fights|hit from the front, Break, kite, armour reduction
+tusk|early|save init early|early ganks with Snowball, saves allies|stay grouped, weak late
+skywrath_mage|early|burst pick early|silence plus burst kills one hero|BKB, magic resistance, kill him first: very fragile
+abaddon|any|save heal tank|removes debuffs and refuses to die|do not hit him in Borrowed Time, Break, kill his partner
+elder_titan|mid|tf stun init|long stun set-ups and magic amplification|stay spread, cancel the channel, move out of Splitter
+legion_commander|mid|pick init tank|Duel wins on lone heroes snowball damage|stay grouped, save allies with force or disable in Duel
+techies|mid|wave pick burst|protects high ground and makes areas unsafe|sentries, avoid predictable paths, siege slowly
+ember_spirit|mid|tf wave split burst|mobile area damage and fast farming|instant disable or silence, magic resistance, detection on remnant
+earth_spirit|early|pick stun early init|roams early and controls the first 20 minutes|vision, group, weak late
+abyssal_underlord|mid|tf wave tank push|controls areas, blocks pushes and reduces damage|leave his area, flank, split the map
+terrorblade|late|late push illu|hits towers from range at his first big item timing|burst him before Sunder, fight while Meta is down
+phoenix|mid|tf init heal|Supernova wins long grouped fights|save attack speed heroes to kill the egg, disengage
+oracle|any|save heal|saves one hero from any burst|silence or stun Oracle first, dispel False Promise set-ups
+winter_wyvern|any|save tf|Curse turns one team's damage on itself, Embrace saves|spread so Curse hits few, hold damage, jump her
+arc_warden|late|split late push|double hero pushes lanes and picks targets|force fights early, attack when the Double is down
+monkey_king|mid|pick init late|ambushes from trees, ring controls fights|cut trees, leave the ring, kite
+dark_willow|any|stun pick tf|long disable combos from safety|dispel, spread, jump her when Realm is down
+pangolier|mid|init stun tf|Rolling Thunder disrupts whole fights|instant hard disable or root, spread, terrain
+grimstroke|any|pick stun tf|Soulbind doubles single-target spells on two heroes|spread, dispel, kill him first
+hoodwink|any|stun pick burst|Bushwhack near trees, long-range finishing|fight away from trees, jump her
+void_spirit|mid|burst pick|jumps on the backline several times per fight|instant silence or stun, group with supports
+snapfire|any|tf stun save push|area damage on held enemies, saves allies by Gobble|leave the area, jump her, magic resistance
+mars|mid|init stun tf|Arena traps a team, Spear pins heroes|flank, force staff out, save mobility
+ringmaster|any|save stun pick|boxes an ally to safety, fears with the whip|silence and kill first, spread, look away from the wheel
+dawnbreaker|any|heal global tf stun|joins any fight globally with heal and stun|bait her ult, stop her during hammer combo
+marci|mid|init stun save|throws heroes into her team and buffs a carry|kite Unleash, instant stun
+primal_beast|mid|init tank tf stun|charges in and Pulverises one hero|kite, interrupt the channel, anti-heal
+muerta|late|late tf|ult turns attacks magical and ignores armour|kite while the ult is active, dispel or magic resistance
+kez|mid|late pick burst|switches weapons to burst, silence and escape|instant disables, detection, armour
+largo|any|save heal tf|songs buff, heal and speed a grouped team|jump or silence him, interrupt the singing, spread
+bex|mid|tf init tank push|applies Madness until heroes attack their own allies, rolls into grouped teams|spread out, snap the tentacles by leaving their range, interrupt Shriek, fight away from allies when Madness is high

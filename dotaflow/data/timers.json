@@ -1,0 +1,21 @@
+{
+  "_comment": "Clock times in seconds for a normal (non-Turbo) match. Checked against Valve's 7.42 / 7.42a patch notes where they cover it (Tormentor, siege creeps, Roshan); rune timings come from 7.41 community guides. Edit after a new patch.",
+  "patch": "7.42a",
+  "repeating": [
+    {"name": "water runes", "first": 120, "every": 120, "last": 240, "lead": 25},
+    {"name": "power rune", "first": 360, "every": 120, "lead": 25},
+    {"name": "bounty runes", "first": 240, "every": 240, "lead": 30},
+    {"name": "wisdom shrine", "first": 420, "every": 420, "lead": 45},
+    {"name": "siege creep wave", "first": 300, "every": 300, "lead": 25}
+  ],
+  "once": [{"name": "Tormentor spawns", "at": 900, "lead": 75}],
+  "day_night_length": 300,
+  "patch_facts": [
+    "Tormentor first spawns at 15:00 and always drops Greater Horn of Battle, a consumable that sends a wave of mega creeps down every lane: use it to break high ground.",
+    "Tormentor drops Aghanim's Shard from its second death.",
+    "Roshan's respawn timer gets 1 minute shorter after every kill (minimum 5 minutes), so later Roshans come faster.",
+    "Glyph has 2 charges with a 6 minute refill, so a siege may face two glyphs: bait them before committing.",
+    "Towers and barracks give less gold than before and passive gold is flat, so farm, kills and Roshan matter more for an advantage.",
+    "Most spell damage was reduced in 7.42 and heroes have more base health: burst kills early need one more follow-up."
+  ]
+}

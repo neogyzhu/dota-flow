@@ -1,0 +1,26 @@
+{
+  "_comment": "Store screenshots published by Valve (older HUD and map, so towers are not scored). Labelled by eye on 2026-12-11. null = portrait art has changed since, so it must NOT be recognised.",
+  "base": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/570/",
+  "frames": [
+    {"file": "ss_ad8eee787704745ccdecdfde3a5cd2733704898d.1920x1080.jpg", "me": "faceless_void", "dead": [7],
+     "heroes": ["faceless_void", "tidehunter", "viper", "necrolyte", "witch_doctor", "lion", "tidehunter", null, "dragon_knight", "sven"],
+     "items": ["mask_of_madness", "power_treads", "flask", "ward_observer", "tpscroll"],
+     "read": {"clock": "11:15", "score_radiant": 5, "score_dire": 1, "kills": 5, "deaths": 1, "assists": 0, "last_hits": 37, "denies": 0, "gold": 168, "level": 9, "hp": 980, "hp_max": 980, "mana": 110, "mana_max": 372}},
+    {"file": "ss_7ab506679d42bfc0c0e40639887176494e0466d9.1920x1080.jpg", "me": "pudge", "dead": [6],
+     "heroes": ["zuus", "jakiro", null, "bounty_hunter", "lich", "pudge", "lion", "viper", "sand_king", "juggernaut"],
+     "items": ["tranquil_boots", "magic_wand", "wind_lace", "ring_of_regen", "tpscroll"],
+     "read": {"clock": "16:37", "score_radiant": 1, "score_dire": 0, "kills": 0, "deaths": 0, "assists": 1, "last_hits": 13, "denies": 37, "gold": 815, "level": 8, "hp": 1260, "hp_max": 1260, "mana": 633, "mana_max": 633}},
+    {"file": "ss_b33a65678dc71cc98df4890e22a89601ee56a918.1920x1080.jpg", "me": null, "dead": [2, 5, 7],
+     "heroes": [null, "windrunner", "viper", "tidehunter", "pudge", null, "skeleton_king", "bounty_hunter", "oracle", "chaos_knight"],
+     "items": ["arcane_boots", "magic_stick", "cyclone"],
+     "read": {"clock": "14:16", "score_radiant": 2, "score_dire": 0, "kills": 2, "deaths": 0, "assists": 0, "last_hits": 51, "denies": 14, "gold": 917, "level": 9, "hp": 771, "hp_max": 840, "mana": 1007, "mana_max": 1007}},
+    {"file": "ss_d0f973ce376ca5b6c08e081cb035e86ced105fa9.1920x1080.jpg", "me": "tiny", "dead": [],
+     "heroes": ["tiny", "sniper", "juggernaut", "lion", "chaos_knight", "jakiro", "bloodseeker", "luna", "kunkka", "sven"],
+     "items": ["branches", "stout_shield", "branches", "phase_boots", "quelling_blade"],
+     "read": {"clock": "9:11", "score_radiant": 4, "score_dire": 2, "kills": 1, "deaths": 0, "assists": 0, "last_hits": 45, "denies": 14, "gold": 867, "level": 8, "hp": 890, "hp_max": 1220, "mana": 116, "mana_max": 405}},
+    {"file": "ss_86d675fdc73ba10462abb8f5ece7791c5047072c.1920x1080.jpg", "me": "tidehunter", "dead": [],
+     "heroes": ["lion", "faceless_void", null, "bounty_hunter", "lich", "tidehunter", "clinkz", "viper", "sand_king", "juggernaut"],
+     "items": ["blink", "arcane_boots", "magic_wand", "headdress", "tpscroll"],
+     "read": {"clock": "17:50", "score_radiant": 1, "score_dire": 4, "kills": 0, "deaths": 0, "assists": 0, "last_hits": 13, "denies": 0, "gold": 165, "level": 9, "hp": 1280, "hp_max": 1280, "mana": 710, "mana_max": 710}}
+  ]
+}

@@ -1,0 +1,15 @@
+.venv/
+.tools/
+__pycache__/
+.pytest_cache/
+runtime/
+assets/
+sessions/
+*.log
+.claude/.state/
+.claude/settings.local.json
+.claude/worktrees/
+.DS_Store
+overlay.png
+calibrate.png
+.ruff_cache/
