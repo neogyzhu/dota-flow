@@ -37,7 +37,8 @@ Updated 2026-12-11. Patch 7.42a.
 
 ## Open questions
 
-- What graphics card does the owner's PC have?
+- Does 9B fit beside Dota on the owner's RTX 4070 (12 GB)? Measured need is about 7 GB plus driver overhead, against about 4.4 GB for 4B.
+  `auto` picks 4B there; 9B needs `model = "9b"`. Compare Dota's frame rate with both before changing the default.
 - Ask Valve in writing whether screen-reading coaches are allowed? (recommended before selling)
 - Product name without "Dota".
 

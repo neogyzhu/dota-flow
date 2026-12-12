@@ -62,3 +62,5 @@ In `dotaflow/data/timers.json`, from Valve's notes. Rune timings there come from
 - Time per answer: 4B read 5 s, call 4-6 s, plan 10-14 s. 9B call 7-10 s, plan 21-23 s.
 - Explaining each answer field in the prompt turned useless plans ("Take Roshan" in every field) into specific ones. "4 v 5" was misread as an
   advantage; "we are DOWN 1" was not. A free-form match review invented a death; one limited to recorded moments did not.
+- Graphics memory, from llama.cpp's own log with two 8k slots (Metal; CUDA adds some overhead): 9B 6.8 GB, 4B 4.3 GB. Largest question 2,500 tokens.
+- Owner's PC: RTX 4070, 12 GB, 8 GB shared memory, which suggests 16 GB of system RAM. Seppia's 35B model needs about 20 GB in RAM, so it won't fit.

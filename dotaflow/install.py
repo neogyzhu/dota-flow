@@ -170,7 +170,8 @@ class Server:
     def __init__(self, exe, model, mmproj, port=8091):
         self.cmd = [str(exe), "-m", str(model), "--mmproj", str(mmproj), "--host", "127.0.0.1", "--port", str(port)]
         # Two slots: live calls keep flowing while a strategy update is being written.
-        self.cmd += ["-c", "24576", "-np", "2", "-ngl", "99", "--jinja", "--reasoning-budget", "0"]
+        # 8k tokens each is plenty: the longest question plus answer measured so far is under 3k.
+        self.cmd += ["-c", "16384", "-np", "2", "-ngl", "99", "--jinja", "--reasoning-budget", "0"]
         self.proc = None
 
     def start(self, brain, timeout=180):
