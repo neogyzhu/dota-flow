@@ -39,31 +39,33 @@ Rules for your answers:
 - Be specific to these heroes and this minute. Advice that fits any match is useless.
 - Short plain words. Start with a verb. No hype. Never say "consider" or "try to"."""
 
+# Instructions that stay the same go into the system prompt: the model server remembers them between questions.
+CALL_RULES = """
+
+YOUR TASK: LIVE CALL
+You get the FACTS and a picture of the minimap: green is us, red is them.
+Give the single most important call for the next 15 seconds. Answer in JSON with these fields:
+- read: who is alive and what is open or dangerous (max 9 words)
+- action: the kind of move
+- danger: how likely the player is to die in the next 15 seconds
+- call: the order to the player, starting with a verb, naming the place or hero (max 11 words)
+- why: the reason, from the FACTS (max 10 words)
+- team: one thing a named teammate should do to make it work (max 10 words)
+
+Example from a DIFFERENT match, for style only:
+{"read": "5 v 3, our wave is at their mid tower", "action": "push", "danger": "low", "call": "Hit mid tower now with the wave", "why": "Nobody can defend for 20 seconds", "team": "Jakiro burns the tower, Axe stands in front"}"""
+
 CALL = """FACTS
 {facts}
 
 Our game plan: {plan}
 Your last calls (do not repeat them; say what matters most NOW): {recent}
-{trigger}
-Picture 1 is the screen now. Picture 2 is the minimap: green is us, red is them.
-Give the single most important call for the next 15 seconds. Answer in JSON with these fields:
-- read: the situation in one sentence: who is alive, what is open, what is dangerous (max 18 words)
-- action: the kind of move
-- call: the order to the player, starting with a verb, naming the place or hero (max 12 words)
-- why: the reason, from the FACTS (max 14 words)
-- team: one thing a named teammate should do to make it work (max 14 words)
-- danger: how likely the player is to die in the next 15 seconds
+{trigger}"""
 
-Example from a DIFFERENT match, for style only:
-{{"read": "Two enemies are dead for a while and our wave is at their mid tower.", "action": "push", "call": "Hit mid tower now with the wave", "why": "It is 5 v 3 and nobody can defend for 20 seconds", "team": "Jakiro burns the tower, Axe stands in front to block", "danger": "low"}}"""
+PLAN_RULES = """
 
-PLAN = """FACTS
-{facts}
-
-Items people build on {hero} at this stage, and what they do:
-{items}
-{trigger}
-The picture is the minimap: green is us, red is them.
+YOUR TASK: STRATEGY
+You get the FACTS, a list of items and a picture of the minimap: green is us, red is them.
 Make the strategy for the next few minutes: how OUR line-up beats THEIRS from this exact position. Answer in JSON. Every field \
 is a full sentence that names heroes, spells or places from THIS match:
 - matchup: whose line-up is stronger right now and whose is stronger later, and why (max 28 words)
@@ -77,14 +79,21 @@ is a full sentence that names heroes, spells or places from THIS match:
 - kill_first: the enemy to kill first in a fight
 - respect: the enemy who can win the fight alone
 - respect_why: which spell or item of his to wait for or dodge (max 14 words)
-- my_job: what {hero} does in the next three minutes (max 20 words)
+- my_job: what the player does in the next three minutes (max 20 words)
 - map_move: which lane to push or which area to hold or ward (max 20 words)
 - next_item: the best next item from the list against THESE enemies
 - item_why: what it solves against a named enemy (max 14 words)
 - avoid: the mistake that would lose this game (max 16 words)
 
 Example from a DIFFERENT match, for style only:
-{{"matchup": "We are stronger until about 25 minutes with Axe and Jakiro; their Medusa takes over later.", "win_condition": "Axe catches Medusa before her third item, then Jakiro takes two towers per won fight.", "enemy_wants": "Stall behind Keeper of the Light's wave clear until Medusa is too big to kill.", "route": ["Kill mid tower with the next siege wave", "Smoke into their jungle and catch Medusa", "Roshan, then high ground with Aegis"], "headline": "Axe catches Medusa before 25 minutes, Jakiro takes towers"}}"""
+{"matchup": "We are stronger until about 25 minutes with Axe and Jakiro; their Medusa takes over later.", "win_condition": "Axe catches Medusa before her third item, then Jakiro takes two towers per won fight.", "enemy_wants": "Stall behind Keeper of the Light's wave clear until Medusa is too big to kill.", "route": ["Kill mid tower with the next siege wave", "Smoke into their jungle and catch Medusa", "Roshan, then high ground with Aegis"], "headline": "Axe catches Medusa before 25 minutes, Jakiro takes towers"}"""
+
+PLAN = """FACTS
+{facts}
+
+Items people build on {hero} at this stage, and what they do:
+{items}
+{trigger}"""
 
 REVIEW = """The match is over. Coach the player on their game as {hero}.
 
@@ -132,14 +141,15 @@ def read_schema():
 
 
 def call_schema():
-    # `read` comes first so the model sums up the situation before it decides.
+    # `read` comes first so the model sums up the situation before it decides. Then everything the two fixed lines
+    # of the panel need, so they can be shown while the rest is still being written.
     return obj(
-        read=text(170),
+        read=text(90),
         action=choice("fight retreat farm push defend gank ward roshan heal buy rotate regroup".split(), "wait"),
-        call=text(100),
-        why=text(110),
-        team=text(110),
         danger={"type": "string", "enum": ["low", "medium", "high"]},
+        call=text(90),
+        why=text(90),
+        team=text(90),
     )
 
 
@@ -173,11 +183,23 @@ def review_schema(times, n):
     )
 
 
+# The answer so far, once the order is complete: danger, and the order as a JSON string.
+CALL_DONE = re.compile(r'"danger":\s*"(\w+)",\s*"call":\s*("(?:[^"\\]|\\.)*")')
+
+
 def encode(img, quality=88):
     return (
         "data:image/jpeg;base64,"
         + base64.b64encode(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])[1]).decode()
     )
+
+
+class Interrupted(Exception):
+    """Something more important happened while the model was answering."""
+
+
+# The server has two slots. Keeping each job on its own means its instructions stay in memory.
+SLOT = {"call": 0, "read": 0, "plan": 1, "review": 1}
 
 
 class Brain:
@@ -194,25 +216,34 @@ class Brain:
         except httpx.HTTPError:
             return False
 
-    def ask(self, kind, schema, user, images=(), system=None, max_tokens=500, temperature=0.3):
+    def ask(self, kind, schema, user, images=(), system=None, max_tokens=500, temperature=0.3, watch=None):
+        """One question, one JSON answer. `watch(text so far)` runs while it is being written and may raise Interrupted."""
         content = [{"type": "image_url", "image_url": {"url": encode(i)}} for i in images]
         content.append({"type": "text", "text": user})
         messages = [{"role": "system", "content": system}] if system else []
         t = time.monotonic()
-        r = self.http.post(
-            self.url + "/chat/completions",
-            json={
-                "model": "local",
-                "messages": [*messages, {"role": "user", "content": content}],
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-                "chat_template_kwargs": {"enable_thinking": False},
-                "response_format": {"type": "json_schema", "json_schema": {"name": kind, "schema": schema}},
-            },
-        )
-        r.raise_for_status()
+        body = {
+            "model": "local",
+            "messages": [*messages, {"role": "user", "content": content}],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": True,
+            "id_slot": SLOT[kind],
+            "chat_template_kwargs": {"enable_thinking": False},
+            "response_format": {"type": "json_schema", "json_schema": {"name": kind, "schema": schema}},
+        }
+        raw = ""
+        # Leaving the block early closes the connection, and the server stops working on the answer.
+        with self.http.stream("POST", self.url + "/chat/completions", json=body) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line.startswith("data: {"):
+                    continue
+                choices = json.loads(line[6:]).get("choices")
+                raw += (choices[0]["delta"].get("content") or "") if choices else ""
+                if watch:
+                    watch(raw)
         self.ms[kind] = round((time.monotonic() - t) * 1000)
-        raw = r.json()["choices"][0]["message"]["content"]
         step(kind.upper(), f"question:\n{user}\nanswer:\n{raw}", detail=True)
         if self.ms[kind] > SLOW[kind] * 1000:
             hint = 'The graphics card may be out of memory: close other programs or use model = "4b" in config.toml'
@@ -249,7 +280,19 @@ class Brain:
         close = difflib.get_close_matches(text, here, 1, 0.8)
         return here[close[0]] if close else None
 
-    def call(self, m, scene, minimap, trigger=None):
+    def call(self, m, minimap, trigger=None, early=None, stop=None):
+        """A live call. `early(answer)` gets the order as soon as it is written. `stop()` says if it should be dropped."""
+        sent = []
+
+        def watch(raw):
+            if stop and stop():
+                raise Interrupted
+            if early and not sent and (found := CALL_DONE.search(raw)):
+                first = {"danger": found[1], "call": json.loads(found[2]), "why": "", "team": ""}
+                if not self.strangers(m, first["call"]):
+                    sent.append(True)
+                    early(first)
+
         plan = m.plan["win_condition"] + " Next objective: " + m.plan["objective"] if m.plan else "not set yet"
         user = CALL.format(
             facts=m.facts(),
@@ -257,9 +300,19 @@ class Brain:
             recent="; ".join(c["call"] for c in list(m.calls)[-3:]) or "none",
             trigger=f"THIS JUST CHANGED: {trigger}. React to it." if trigger else "",
         )
-        return self.checked(m, "call", call_schema(), user, [scene, minimap], self.system(m), 320)
+        out = self.checked(m, "call", call_schema(), user, [minimap], self.system(m) + CALL_RULES, 260, watch=watch)
+        for k in ("why", "team"):
+            if out and self.strangers(m, out[k]):
+                out[k] = ""  # the order itself is fine, so don't lose time on asking again
+        if out and self.helper(m, out["team"]) in m.team(False):
+            out["team"] = ""  # enemies don't take our orders
+        return out
 
-    def strategy(self, m, minimap, trigger=None):
+    def strategy(self, m, minimap, trigger=None, stop=None):
+        def watch(_):
+            if stop and stop():
+                raise Interrupted
+
         enemies = [self.kb.name(h) for h in m.team(False)]
         gold = m.read.get("gold")
         items = self.kb.next_items(m.me, m.items, m.clock())
@@ -274,7 +327,7 @@ class Brain:
             trigger=f"THIS JUST CHANGED: {trigger}." if trigger else "",
         )
         schema = plan_schema(enemies, [n for _, n, _ in items])
-        out = self.checked(m, "plan", schema, user, [minimap], self.system(m), 1000)
+        out = self.checked(m, "plan", schema, user, [minimap], self.system(m) + PLAN_RULES, 1000, watch=watch)
         if out:
             out["item_cost"] = next((c for _, n, c in items if n == out["next_item"]), None)
         return out
@@ -303,13 +356,19 @@ class Brain:
         return out
 
     # ---------- guards ----------
-    def checked(self, m, kind, schema, user, *args):
+    def helper(self, m, words):
+        """The first hero named: the one who is asked to do something."""
+        at = {h: words.find(self.kb.name(h)) for h in [*m.team(), *m.team(False)]}
+        return min((h for h in at if at[h] >= 0), key=at.get, default=None)
+
+    def strangers(self, m, words):
+        return self.kb.foreign_heroes(words, [*m.heroes, *m.team(), *m.team(False), m.me])
+
+    def checked(self, m, kind, schema, user, *args, **more):
         """Ask, and ask once more if the answer names heroes who are not in this match."""
         for _ in range(2):
-            out = self.ask(kind, schema, user, *args)
-            strangers = self.kb.foreign_heroes(
-                " ".join(str(v) for v in out.values()), [*m.heroes, *m.team(), *m.team(False), m.me]
-            )
+            out = self.ask(kind, schema, user, *args, **more)
+            strangers = self.strangers(m, out["call"] if kind == "call" else " ".join(str(v) for v in out.values()))
             if not strangers:
                 return out
             step(kind.upper(), f"answer rejected: it names {', '.join(strangers)}, who is not in this match")

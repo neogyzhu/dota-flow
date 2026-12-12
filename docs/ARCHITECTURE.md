@@ -14,7 +14,7 @@ gsi.py <--Dota's own data--^ (wins where it covers a fact)
 | Thread | Does | Speed |
 |---|---|---|
 | `watch` | grabs frames, finds deaths, health, towers, minimap heroes, items; raises triggers; merges Dota's feed | up to 10 per second, capped near half a core |
-| `react` | makes a call (every 9 s, or at once on a trigger); reads HUD numbers only while GSI is silent | model slot 1 |
+| `react` | makes a call (every 6 s, or at once on a trigger); reads HUD numbers only while GSI is silent | model slot 1 |
 | `think` | asks for the full strategy (every 75 s, after deaths and towers, or on request) | model slot 2 |
 | Qt main | draws `coach.view()` five times a second; never waits for the model | |
 
@@ -47,11 +47,19 @@ combines the two sources. Who decides what is in decision 0006. The rules that m
 
 1. The system prompt holds the rules, patch facts and both line-ups with how each hero wins and is beaten. It stays the same during a
    match, so the model server can reuse its work.
-2. The question holds the facts, the current plan, recent calls and what just changed, plus the screen and minimap.
+2. The question holds the facts, the current plan, recent calls, what just changed and the minimap picture. Not the whole screen: that
+   picture cost 1.3 s of a 6.5 s call (Mac, 4B) and the facts cover most of it.
 3. **Every answer field is explained in the prompt.** The model never sees the schema; unexplained fields came back as nonsense. A test checks this.
 4. Enemies and items are limited to real options. An answer naming a hero from another match is retried once, then dropped.
 5. Calls that repeat the last two are not shown. Advice dims after 25 s and disappears after 60 s.
 6. The match review may only discuss moments the app recorded (`Match.moments`). With none, there is no review.
+
+## Keeping the delay short
+
+- The answer is streamed. Danger and order are written first and shown at once; reason and teammate follow (`CALL_DONE`).
+- Instructions and line-ups come before anything that changes, and each job has its own server slot, so they are read once.
+- A death, tower or big hit interrupts a routine call, and a plan once in a row. Answers to events are never interrupted.
+- The first call goes before the first plan. They share the graphics card, so a plan running makes calls 2-3 times slower.
 
 ## Seeing what it does
 

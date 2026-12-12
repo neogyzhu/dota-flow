@@ -88,7 +88,7 @@ def small(v, history=3):
     if v["problem"]:
         rows.append(row("Problem", f"{esc(v['problem'])}. See the terminal window."))
     if call:
-        rows += [row("Why", paint(call["why"], v)), row("Team", paint(call["team"], v))]
+        rows += [row(label, paint(call[k], v)) for label, k in (("Why", "why"), ("Team", "team")) if call[k]]
     if p:
         rows.append(row("Your job", paint(p["my_job"], v)))
         rows.append(row("Next", paint(p["objective"], v)))
@@ -138,7 +138,7 @@ def render(v, size, history=6):
             f'<p style="margin:0;font-size:{size + 5}pt;color:{ink}"><b>{paint(call["call"], v)}</b></p>'
             f'<p style="margin:2px 0 8px 0;color:{SOFT if age < STALE else DIM}">{paint(call["why"], v)}</p>'
         )
-        out.append(row("Team", paint(call["team"], v)))
+        out.append(row("Team", paint(call["team"], v)) if call["team"] else "")
     else:
         out.append(f'<p style="margin:0 0 6px 0;color:{DIM}">{head} · reading the game</p>')
 
@@ -266,7 +266,7 @@ class Overlay(QWidget):
         if not preview:
             self.timer = QTimer(self)
             self.timer.timeout.connect(self.refresh)
-            self.timer.start(200)
+            self.timer.start(100)
 
     def font_at(self, size, bold=False):
         font = QFont(self.family, size)

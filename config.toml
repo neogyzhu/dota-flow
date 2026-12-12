@@ -11,9 +11,9 @@ dota_path = ""       # only if Dota isn't found by itself, for example 'D:\Steam
 [brain]
 url = "http://127.0.0.1:8091/v1"   # any OpenAI-compatible server works here, including Seppia
 start_server = true                # false = you run your own server at the url above
-model = "auto"                     # auto | 2b | 4b | 9b
+model = "9b"                       # 9b | 4b | 2b | auto (picks by graphics memory). Smaller is faster but less smart
 read_every = 4       # seconds between reads of gold, level, clock, KDA
-call_every = 9       # seconds between live calls when nothing dramatic happens
+call_every = 6       # seconds between live calls when nothing dramatic happens
 plan_every = 75      # seconds between full strategy updates
 
 [overlay]

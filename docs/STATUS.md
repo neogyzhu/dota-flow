@@ -13,10 +13,12 @@ Updated 2026-12-12. Patch 7.42a.
 - Hero name and level on 5 current-patch screenshots, after widening the HUD crop (it cut off the level badge before).
 - Live log and debug pictures, on the Mac.
 - GSI: a real captured match payload and real spectator samples parse into correct facts. Full coach with the real model and made-up GSI
-  data over HTTP: no HUD reading needed, a call every 9 s instead of every 13-20 s, falls back to the screen after silence.
+  data over HTTP: no HUD reading needed, steady calls, falls back to the screen after silence.
 - Small panel with two fixed and two scrolling lines, coloured names. Rendered over a fight and over white. A full repaint takes 1 ms (Mac).
 - The plan's `headline` field: first prompt gave bland lines on 4B and 9B, the second one names heroes on all 5 frames (4B only checked).
-- `./dev check`: 84 tests.
+- Delay on the Mac (M5), average of 5 frames, nothing else running: the order is visible after **2.5 s with 4B, 5.0 s with 9B**. Before:
+  about 6.5 s and 9-10 s. While a plan is being written it can be 8 s (4B) or more (9B). Reading accuracy did not change.
+- `./dev check`: 92 tests.
 
 ## Not tested: be honest about these
 
@@ -35,12 +37,14 @@ Updated 2026-12-12. Patch 7.42a.
 - Facts don't include enemy items or levels, teammates' roles, or Roshan's state.
 - Heroes with special portraits (arcanas, personas) may not be recognised. The player can pick their own
   hero (`--hero`, Ctrl+Alt+N); unrecognised teammates and enemies still can't be set by hand.
-- Mac speed: 4B 5-6 s per call, 9B 8-10 s. Says nothing about a gaming GPU.
+- Speed on the owner's RTX 4070 is unknown. The CALL lines in the log show it ("shown after ... s").
+- The live call no longer sees the whole screen, only facts and minimap. Reasons got shorter and a bit weaker. Compare on real matches.
+- 4B flips between calls after a big hit ("run back", then "push" 10 s later). 9B didn't in the same test.
 
 ## Next up
 
 0. Owner pulls, adds `-gamestateintegration`, restarts Dota and starts the coach. The `GSI` lines show if Dota sends data, also in a replay.
-   Ask for `dotaflow.log` and `debug\4-dota-data.json`. Make the live call appear sooner (stream it) after that.
+   Ask for `dotaflow.log` and `debug\4-dota-data.json`.
 1. Find out why the owner's PC got stuck. One cause is found and fixed: a special portrait (arcana) on the
    player's own hero blocked coaching forever; one of our labelled frames shows it. **Not confirmed as the owner's case.** Ask for `dotaflow.log`, `debug\1-numbers-and-hero-name.png` and
    whether it was a replay. Suspects: replay HUD, 9B too slow on 12 GB (READ lines show seconds).
@@ -53,12 +57,14 @@ Updated 2026-12-12. Patch 7.42a.
 ## Open questions
 
 - Does 9B fit beside Dota on the owner's RTX 4070 (12 GB)? Measured need is about 7 GB plus driver overhead, against about 4.4 GB for 4B.
-  `auto` picks 4B there; 9B needs `model = "9b"`. Compare Dota's frame rate with both before changing the default.
+  The default is `9b` for the testing period (owner, 2026-12-12). Go back to `auto` before anyone else installs it, since 9B won't fit
+  smaller cards. Compare Dota's frame rate with both.
 - Ask Valve in writing whether screen-reading coaches are allowed? (recommended before selling)
 - Product name without "Dota".
 
 ## Log
 
+- 2026-12-12: calls shown while still being written, events interrupt routine work, whole-screen picture dropped from calls, 9B default.
 - 2026-12-12: GSI next to the screen (0006), four-line scrolling panel, colours, lighter background.
 - 2026-12-12: terminal log, debug pictures, bigger window with history, hero can be set by hand, one reading of the hero name is
   now enough, HUD crop widened. Before that: model and vision files were swapped on Windows, fixed.

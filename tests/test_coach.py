@@ -3,6 +3,7 @@
 import re
 import time
 
+from dotaflow.brain import Interrupted
 from dotaflow.coach import Coach
 from dotaflow.overlay import render, small
 from dotaflow.preview import BASE, CALL, PLAN, REVIEW
@@ -29,12 +30,12 @@ class FakeBrain:
             "hp_max": 1000,
         }
 
-    def call(self, m, scene, minimap, trigger=None):
+    def call(self, m, minimap, trigger=None, early=None, stop=None):
         self.n += 1
         self.triggers.append(trigger)
         return CALL | {"call": f"Call number {self.n} " + "xyz"[self.n % 3] * 20}
 
-    def strategy(self, m, minimap, trigger=None):
+    def strategy(self, m, minimap, trigger=None, stop=None):
         return PLAN
 
     def review(self, m):
@@ -90,6 +91,62 @@ def test_stuck_coach_explains_itself_and_can_be_unstuck(kb, screen):
         coach.next_hero()
         assert wait(lambda: coach.view()["live"] and coach.view()["call"])
         assert coach.view()["you"] == "Axe"
+    finally:
+        coach.stop.set()
+
+
+def test_an_event_interrupts_a_routine_call_and_the_order_shows_early(kb, screen):
+    source, asked = Screen(), []
+
+    class Slow(FakeBrain):
+        def call(self, m, minimap, trigger=None, early=None, stop=None):
+            asked.append(trigger)
+            if not trigger:
+                assert wait(lambda: stop() or coach.stop.is_set())  # a routine call that would take forever
+                raise Interrupted
+            assert not stop()
+            early({"danger": "high", "call": "Back off now", "why": "", "team": ""})
+            assert wait(lambda: coach.view()["call"]["call"] == "Back off now")  # visible while still writing
+            return CALL | {"danger": "high", "call": "Back off now"}
+
+    coach = Coach(CFG, kb, source, Slow(), Recorder(enabled=False))
+    source.frame = screen()
+    coach.start()
+    try:
+        assert wait(lambda: asked and all(coach.match.heroes))
+        source.frame = screen(dead=[6])
+        assert wait(lambda: any(t and "Enemy Lion died" in t for t in asked))
+        assert wait(lambda: coach.view()["call"] and coach.view()["call"]["why"])  # completed, not doubled
+        assert [c["call"] for c in coach.match.calls].count("Back off now") == 1
+    finally:
+        coach.stop.set()
+
+
+def test_a_plan_makes_way_for_an_event_once(kb, screen):
+    source, log = Screen(), []
+
+    class Busy(FakeBrain):
+        def call(self, m, minimap, trigger=None, early=None, stop=None):
+            log.append("event" if trigger else "call")
+            time.sleep(0.2)
+            return super().call(m, minimap, trigger)
+
+        def strategy(self, m, minimap, trigger=None, stop=None):
+            log.append("plan")
+            if stop and any(m.heroes):
+                assert wait(lambda: stop() or coach.stop.is_set())
+                raise Interrupted
+            return PLAN
+
+    coach = Coach(CFG, kb, source, Busy(), Recorder(enabled=False))
+    source.frame = screen()
+    coach.start()
+    try:
+        assert wait(lambda: "plan" in log) and log[0] == "call"  # the first call goes first
+        assert coach.match.plan is None
+        source.frame = screen(dead=[6])
+        assert wait(lambda: coach.match.plan)  # the second try is not interrupted
+        assert log.count("plan") == 2
     finally:
         coach.stop.set()
 

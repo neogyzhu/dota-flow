@@ -32,7 +32,8 @@ blue is times and objectives. A yellow CAREFUL or red DANGER label means you are
 | G / B | good call / bad call (becomes training data) |
 | Q | quit |
 
-Settings are in `config.toml`. If Dota loses frames, lower `fps` first, then set `model = "2b"`.
+Settings are in `config.toml`. The model is `9b` by default: the smartest, and about
+8 GB of graphics memory. If advice is slow or Dota loses frames, set `model = "4b"` (about twice as fast) and run `setup.bat` again.
 
 ## When it looks stuck
 

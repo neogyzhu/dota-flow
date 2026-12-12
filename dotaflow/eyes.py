@@ -247,9 +247,6 @@ class Eyes:
             c[0 : p.shape[0], x : x + p.shape[1]] = p
         return cv2.resize(c, None, fx=1.3, fy=1.3, interpolation=cv2.INTER_CUBIC)
 
-    def scene(self, f):
-        return cv2.resize(f, (round(f.shape[1] * 0.5), 540), interpolation=cv2.INTER_AREA)
-
     def minimap(self, f):
         s = self.map_scale or 1.0
         return cv2.resize(

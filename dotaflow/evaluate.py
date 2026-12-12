@@ -54,7 +54,7 @@ def run(brain, kb, advice=True):
         print(f"\nPLAN ({time.monotonic() - t:.1f}s)\n" + json.dumps(m.plan, indent=1, ensure_ascii=False))
         for trigger in (None, "Enemy died" if any(dead) else None):
             t = time.monotonic()
-            call = brain.call(m, eyes.scene(f), eyes.minimap(f), trigger)
+            call = brain.call(m, eyes.minimap(f), trigger)
             print(f"\nCALL ({time.monotonic() - t:.1f}s)\n" + json.dumps(call, indent=1, ensure_ascii=False))
             if call:
                 m.calls.append(call)

@@ -6,6 +6,7 @@ import time
 
 import cv2
 
+from .brain import Interrupted
 from .config import DEBUG
 from .eyes import Eyes, HealthMeter, to1080
 from .gsi import redacted
@@ -34,6 +35,7 @@ class Coach:
         self.wake, self.plan_now = threading.Event(), threading.Event()
         self.plan_reason = None
         self.calls_at = 0.0
+        self.calling = False  # answering an event: a new plan waits so the graphics card is free
         self.look_ms = 0
 
     def start(self):
@@ -275,12 +277,15 @@ class Coach:
                 self.stop.wait(0.2)
                 continue
             if self.status != "Live":
+                self.calling = True  # the first call goes before the first plan
                 step("STATE", f"ready: you are {self.kb.name(m.me)} on {m.side}. Coaching starts")
             self.status = "Live"
             now = time.monotonic()
             if urgent or (now - call_at >= b["call_every"] and not (m.paused and m.calls)):
                 call_at = now
                 self.make_call(m, f)
+                if m.triggers:
+                    continue  # something just happened: answer it at once
             self.wake.wait(0.25)
             self.wake.clear()
 
@@ -311,18 +316,38 @@ class Coach:
     def make_call(self, m, f):
         with m.lock:
             reasons, m.triggers = m.triggers[-3:], []
-        if any("tower" in r or "died" in r for r in reasons):
-            self.ask_plan("; ".join(reasons))
         f = self.frame if self.frame is not None else f
-        facts, scene, minimap = m.facts(), self.eyes.scene(f), self.eyes.minimap(f)
-        self.picture("2-screen.jpg", scene)
-        self.picture("3-minimap.png", minimap)
+        facts, minimap = m.facts(), self.eyes.minimap(f)
+        self.picture("2-minimap.png", minimap)
         why = "; ".join(reasons) or f"{self.cfg['brain']['call_every']} s passed"
         step("CALL", f"asking for a call because: {why}")
-        out = self.brain.call(m, scene, minimap, "; ".join(reasons))
+        asked, recent, shown = time.monotonic(), [c["call"] for c in list(m.calls)[-2:]], []
+
+        def early(first):
+            """The order is written: show it now, the reason follows."""
+            if not self.brain.repeats(first["call"], recent):
+                shown.append(time.monotonic() - asked)
+                m.calls.append(first | {"at": m.clock()})
+            self.calls_at = time.monotonic()
+
+        self.calling = bool(reasons) or not m.calls
+        try:
+            # A routine call gives way to anything that happens. An answer to an event is always finished.
+            out = self.brain.call(m, minimap, "; ".join(reasons), early, lambda: not reasons and bool(m.triggers))
+        except Interrupted:
+            step("CALL", "dropped, something more important happened")
+            return
+        finally:
+            self.calling = False
+            if any("tower" in r or "died" in r for r in reasons):
+                self.ask_plan("; ".join(reasons))  # after the call, so they don't slow each other down
         took = f"({self.brain.ms.get('call', 0) / 1000:.1f} s)"
-        fresh = out and not self.brain.repeats(out["call"], [c["call"] for c in list(m.calls)[-2:]])
+        if shown:
+            took = f"(shown after {shown[0]:.1f} s, complete after {self.brain.ms.get('call', 0) / 1000:.1f} s)"
+        fresh = out and not self.brain.repeats(out["call"], recent)
         if fresh:
+            if shown:
+                m.calls.pop()
             m.calls.append(out | {"at": m.clock()})
             step("CALL", f"{out['danger'].upper()}: {out['call']} | why: {out['why']} {took}")
         else:
@@ -343,11 +368,11 @@ class Coach:
         self.plan_now.set()
 
     def think(self):
-        planned_at, owner = 0.0, None
+        planned_at, owner, dropped = 0.0, None, False
         while not self.stop.is_set():
             m, f = self.match, self.frame
-            if f is None or not self.in_match or not m.ready():
-                self.stop.wait(0.3)
+            if f is None or not self.in_match or not m.ready() or self.calling or self.status != "Live":
+                self.stop.wait(0.1)
                 continue
             age = time.monotonic() - planned_at
             due = (
@@ -361,7 +386,15 @@ class Coach:
                 facts = m.facts()
                 why = reason or ("first plan" if owner is not m else "it is time")
                 step("PLAN", f"asking for a strategy because: {why}")
-                out = self.brain.strategy(m, self.eyes.minimap(f), reason)
+                # They share the graphics card, so a plan makes way for an event. Only once in a row: a long fight
+                # must not leave the player without a plan.
+                give_way = None if dropped else lambda: self.calling
+                try:
+                    out, dropped = self.brain.strategy(m, self.eyes.minimap(f), reason, give_way), False
+                except Interrupted:
+                    step("PLAN", "paused: answering what just happened first")
+                    dropped, self.plan_reason = True, self.plan_reason or reason
+                    continue
                 planned_at, owner = time.monotonic(), m
                 took = f"({self.brain.ms.get('plan', 0) / 1000:.1f} s)"
                 if out:
