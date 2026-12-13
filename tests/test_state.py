@@ -110,6 +110,18 @@ def test_says_what_it_is_waiting_for(kb):
     assert 'last name read: "ROSHAN"' in m.missing()[0] and "Ctrl+Alt+N" in m.missing()[0]
 
 
+def test_the_clock_counts_down_before_the_creeps(m):
+    m.set_read({"clock": "0:44"}, 100.0)
+    m.set_read({"clock": "0:39"}, 105.0)
+    assert m.clock(105.0) == -39
+    m.set_read({"clock": "0:34"}, 110.0)
+    assert m.clock(120.0) == -24
+    m.set_read({"clock": "0:02"}, 146.0)  # the creeps are out: it counts up now
+    assert m.clock(146.0) == 2
+    m.set_read({"clock": "0:07"}, 151.0)
+    assert m.clock(151.0) == 7
+
+
 def test_player_can_step_to_the_right_hero(m):
     m.me_override = None
     assert [m.next_hero() for _ in range(3)] == RADIANT[:3]

@@ -48,6 +48,18 @@
   {"name": "12. Behind, 26:00, four enemies missing", "side": "Dire", "me": "luna", "clock": "26:00", "fallen": {"Dire": ["mid T1", "top T1", "bot T1", "mid T2"]},
    "us": ["luna", "lina", "axe", "lion", "crystal_maiden"], "them": ["monkey_king", "puck", "mars", "earth_spirit", "jakiro"],
    "seen": {"luna": "Dire bot T1", "lina": "Dire mid T2", "axe": "Dire top T2", "lion": "Dire mid T2", "crystal_maiden": "Dire mid T2", "jakiro": "Radiant mid T1", "monkey_king": "bottom river@20", "puck": "mid river@25", "mars": "bottom river@18", "earth_spirit": "Dire jungle (bottom side)@30"},
-   "numbers": {"gold": 1900, "level": 18, "last_hits": 210, "deaths": 5, "kills": 3}, "kills": [12, 27], "trigger": "4 enemies are missing from the map", "fits": ["play_safe"]}
+   "numbers": {"gold": 1900, "level": 18, "last_hits": 210, "deaths": 5, "kills": 3}, "kills": [12, 27], "trigger": "4 enemies are missing from the map", "fits": ["play_safe"]},
+  {"name": "13. Carry, before the creeps, grouped in mid with the team (owner's match)", "side": "Dire", "me": "viper", "clock": "-0:15",
+   "us": ["viper", "luna", "mars", "earth_spirit", "jakiro"], "them": ["monkey_king", "puck", "axe", "lion", "crystal_maiden"],
+   "seen": {"viper": "mid river", "luna": "mid river", "mars": "mid river", "earth_spirit": "mid river", "jakiro": "mid river", "puck": "mid river", "lion": "mid river", "axe": "mid river"},
+   "numbers": {"gold": 100, "level": 1, "last_hits": 0, "deaths": 0, "kills": 0}, "kills": [0, 0], "fits": ["join_fight", "start_fight", "trade", "rune", "keep"]},
+  {"name": "14. Carry on a hero people play mid, now in the top lane after the fight in mid (owner's match)", "side": "Dire", "me": "viper", "clock": "1:10",
+   "us": ["viper", "luna", "mars", "earth_spirit", "jakiro"], "them": ["monkey_king", "puck", "axe", "lion", "crystal_maiden"],
+   "seen": {"viper": "Dire top T1", "jakiro": "Dire top T1", "axe": "top lane", "lion": "top lane", "luna": "Dire mid T1", "puck": "Radiant mid T1", "mars": "bottom lane", "earth_spirit": "bottom lane", "monkey_king": "Radiant bot T1", "crystal_maiden": "Radiant bot T1"}, "lanes": {"viper": "top", "jakiro": "top", "luna": "mid", "mars": "bot", "earth_spirit": "bot"},
+   "numbers": {"gold": 180, "level": 1, "last_hits": 2, "deaths": 0, "kills": 0}, "kills": [0, 0], "fits": ["keep", "farm_lane", "trade", "lane_kill"]},
+  {"name": "15. Carry, before the creeps, nobody near", "side": "Dire", "me": "viper", "clock": "-0:10",
+   "us": ["viper", "luna", "mars", "earth_spirit", "jakiro"], "them": ["monkey_king", "puck", "axe", "lion", "crystal_maiden"],
+   "seen": {"viper": "Dire top T2", "jakiro": "Dire top T1", "luna": "Dire mid T1", "mars": "Dire bot T1", "earth_spirit": "Dire bot T1"},
+   "numbers": {"gold": 100, "level": 1, "last_hits": 0, "deaths": 0, "kills": 0}, "kills": [0, 0], "fits": ["go_lane", "keep", "rune"]}
  ]
 }

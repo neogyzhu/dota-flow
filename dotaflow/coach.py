@@ -40,6 +40,7 @@ class Coach:
         self.look_ms = 0
         self.now, self.noted_at, self.last_news = None, 0.0, {}  # the playbook's view of this moment
         self.position = None  # chosen by the player, 1-5
+        self.role, self.role_new = None, None  # what the plan was made for, and a change that has to last first
         self.hero_told, self.hero_at = None, 0.0  # the hero we named last, and since when
         self.hero_logged = None
         self.quiet = False  # the model said nothing new is worth saying
@@ -253,7 +254,7 @@ class Coach:
         self.match, self.meter = Match(self.kb), HealthMeter()
         self.match.me_override, self.match.position_override = self.hero, self.position
         self.now, self.recap, self.quiet, self.recapped = None, None, False, 0.0
-        self.hero_told = self.hero_logged = None
+        self.hero_told = self.hero_logged = self.role = self.role_new = None
         self.grades.finish(m, self.fed)
         self.eyes.map_scale = None
         if m.me and (m.clock() or 0) > 300:
@@ -334,9 +335,11 @@ class Coach:
             self.now = s
         if before is None or (before.position, before.phase, before.state) != (s.position, s.phase, s.state):
             job = playbook.NAMES.get(s.position, "unknown")
-            step("RULES", f"position {s.position} ({job}, {s.sure:.0%} sure), stage {s.phase}, we are {s.state}")
-            if before is not None:
-                self.ask_plan(f"position {job}, stage {s.phase}, we are {s.state}")
+            lane = f", {s.lane} lane" if s.laning and s.lane else ", lane not known yet" if s.laning else ""
+            step("RULES", f"position {s.position} ({job}{lane}, {s.sure:.0%} sure), stage {s.phase}, we are {s.state}")
+            if before is not None and (before.phase, before.state) != (s.phase, s.state) and before.phase != "start":
+                self.ask_plan(f"stage {s.phase}, we are {s.state}")
+        self.follow_role(m, s, now)
         self.grades.check(m, s, now)
         if m.is_dead(m.me):
             self.calls_at = 0.0  # what we said before dying is over
@@ -344,6 +347,22 @@ class Coach:
             self.after_fight(m, now)
         elif self.recap and now >= self.recap_until:
             self.recap = None
+
+    def follow_role(self, m, s, now):
+        """A plan is made for one position and lane. When the player turns out to play another, it is wrong, so it goes
+        at once: no plan for a few seconds is better than arguing with the player."""
+        role = (s.position, s.lane, s.phase == "start")
+        if role == self.role or (self.role and s.phase == "lane" and not s.lane and s.minute < 1):
+            self.role_new = None  # the same, or on the way to a lane we will know in a moment
+        elif self.role is None:
+            self.role = role
+        elif not self.role_new or self.role_new[0] != role:
+            self.role_new = (role, now)
+        elif now - self.role_new[1] >= 3:
+            self.role, self.role_new, m.plan, self.calls_at = role, None, None, 0.0
+            job, lane = playbook.NAMES.get(s.position, "unknown"), playbook.LANE_WORD.get(s.lane, "unknown")
+            step("RULES", f"you are playing {job}, lane {lane}: making a new plan for that")
+            self.ask_plan(None)
 
     def may_speak(self, m, now):
         """Leave the last call on screen long enough to read it, unless the player is in danger."""
@@ -484,9 +503,12 @@ class Coach:
                 else:
                     self.explain(m, r)  # before any plan: the player is dead and has time to read now
                 continue
-            age, who = time.monotonic() - planned_at, (m, m.me)
+            age, who = time.monotonic() - planned_at, (m, m.me, self.role)
+            if not self.role:
+                self.stop.wait(0.1)
+                continue
             due = (
-                owner != who  # a new match, or the player corrected their hero
+                owner != who  # a new match, or another hero, position or lane than we thought
                 or (age >= self.cfg["brain"]["plan_every"] and not m.paused)
                 or (self.plan_now.is_set() and age > 20)
             )
@@ -500,16 +522,23 @@ class Coach:
 
                 # They share the graphics card, so a plan makes way for an event. Only once in a row: a long fight
                 # must not leave the player without a plan.
-                def give_way(once=not dropped, me=who[1], m=m):
-                    return m.me != me or (once and (self.calling or bool(self.recap and not self.recap["what"])))
+                def give_way(once=not dropped, who=who, m=m):
+                    return who != (m, m.me, self.role) or (
+                        once and (self.calling or bool(self.recap and not self.recap["what"]))
+                    )
 
                 try:
                     out, dropped = self.brain.strategy(m, self.eyes.minimap(f), reason, give_way, s), False
-                    if m.me != who[1]:
+                    if who != (m, m.me, self.role):
                         raise Interrupted
                 except Interrupted:
-                    changed = m.me != who[1]
-                    step("PLAN", "dropped: other hero" if changed else "paused: answering what just happened first")
+                    changed = who != (m, m.me, self.role)
+                    step(
+                        "PLAN",
+                        "dropped: it was for another hero or lane"
+                        if changed
+                        else "paused: answering what just happened first",
+                    )
                     dropped, self.plan_reason = True, self.plan_reason or reason
                     continue
                 planned_at, owner = time.monotonic(), who
@@ -548,6 +577,7 @@ class Coach:
     def set_position(self, p):
         """Ctrl+Alt+1 to 5: the player says which position they play."""
         self.position = self.match.position_override = p
+        self.role = self.role_new = self.match.plan = None  # the old plan was for another position
         step("STATE", f"you said you play position {p}, {playbook.NAMES[p]}")
         self.ask_plan("the player corrected their position")
 
@@ -569,6 +599,7 @@ class Coach:
             return
         step("STATE", f"you said you are {self.kb.name(hero)}")
         self.hero_told = self.hero_logged = hero
+        self.role = self.role_new = None
         self.hero_at, self.recap, self.calls_at = time.monotonic(), None, 0.0
         self.ask_plan("the player corrected their hero")
 

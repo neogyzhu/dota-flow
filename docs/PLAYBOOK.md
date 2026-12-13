@@ -11,6 +11,7 @@ The text the model gets is `dotaflow/data/playbook.json`. Edit it there; this pa
 | 4 | Win the offlane, help mid around 4:00 and 6:00 | Be where the next play is | Vision, then smoke | Vision, save |
 | 5 | Protect the carry, pull, ward | Keep the farming core alive | Vision before objectives | Save the core |
 
+Before 0:30 is its own stage, *start*: no farming talk, only fight at level 1 with those who are there, or walk to the lane.
 Laning ends at 10:00, or from 6:48 on if our own lane's first tower fell.
 
 ## Measured: 1,714 professional matches, 90 days up to 2026-12-12
@@ -30,7 +31,12 @@ Laning ends at 10:00, or from 6:48 on if our own lane's first tower fell.
 
 ## How it reads the map
 
-- *Position*: what strong teams pick each hero for, corrected by the lane each hero is seen in from 0:30 to 5:00. Ctrl+Alt+1 to 5 or `--position` overrides it.
+- *Lane*: where the player is seen from 0:30 to 5:00, after 5 seconds there. Three or more together before 1:30 is a fight, not a lane. Until it is
+  known the coach says "your lane". Only if the player isn't found on the minimap by 1:30 does it use the lane that goes with the position.
+- *Position*: what strong teams pick each hero for, corrected by the lane each hero is seen in. Ctrl+Alt+1 to 5 or `--position` overrides it.
+  When position or lane turns out different for 3 seconds, the plan is thrown away at once and a new one is made.
+- *Respect what the player does*: in their own lane nobody is told to leave it, avoid it or go to the base, unless health is low.
+- *Clock before the creeps*: it counts down. Two readings that go down at the speed of time are taken as time before 0:00.
 - *Fight*: five or more heroes of both teams together, or three with a fresh death. Distance is walking time or teleport to our nearest tower.
 - *Join or not*: health above 60%, no worse than one hero short, and close enough: 7 s for a laning carry or offlaner, 10 s for a carry until 18:00, 14-16 s otherwise.
 - *Danger*: who is there now, who was last seen close enough to have arrived, and three or more enemies missing on their side of the map.

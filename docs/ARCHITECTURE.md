@@ -24,8 +24,8 @@ started, a rune for this position, three enemies missing, more heroes in the lan
 ## The playbook around the model (0007)
 
 `watch` calls `playbook.assess(match)` once a second. The `Situation` holds position, stage, ahead or behind, the nearest fight, dangerous places and
-`actions`: the only moves the answer format accepts. `playbook.card` puts this position's job into the prompt. `playbook.check` reads every
-sentence before it is shown and returns reasons; `Brain.checked` sends them back once, then gives up. `RULES` lines in the log show each rejection.
+`actions`: the only moves the answer format accepts. `Coach.follow_role` throws the plan away when position or lane turn out different.
+`playbook.card` puts this position's job into the prompt. `playbook.check` reads every sentence before it is shown and returns reasons; `Brain.checked` sends them back once, then gives up. `RULES` lines in the log show each rejection.
 
 - `{"action": "keep"}`: nothing new. The answer is cut off, and the panel goes back to the job from the plan.
 - A call stays at least 8 s (`min_show`), unless health drops.

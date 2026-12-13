@@ -28,6 +28,9 @@ LANES = {
 }
 LANE_WORD = {"top": "top", "mid": "mid", "bot": "bottom"}
 SAFE_LANE = {"Radiant": "bot", "Dire": "top"}
+CREEPS_MEET = 30  # seconds on the clock. Where heroes stand before that says nothing about their lane
+LANE_SEEN = 5  # looks, one a second, before we believe somebody is laning there
+LANING = ("start", "lane")
 FARM_PLACES = (
     "Radiant jungle (top side)",
     "Radiant jungle (bottom side)",
@@ -54,6 +57,12 @@ def lane_at(x, y):
     return best[1]
 
 
+def laning_in(m, hero):
+    """The lane a hero really went to, whatever people usually play it as. None until we have seen it."""
+    seen = m.lane_seen.get(hero)
+    return max(seen, key=seen.get) if seen and sum(seen.values()) >= LANE_SEEN else None
+
+
 def lane_of(position, side):
     safe = SAFE_LANE[side]
     return {1: safe, 5: safe, 2: "mid"}.get(position, "top" if safe == "bot" else "bot")
@@ -75,7 +84,7 @@ def positions(m, ours=True):
         counts = NUMBERS["hero_positions"].get(str(m.kb.heroes.get(hero, {}).get("id")), [0] * 5)
         s = math.log((counts[p - 1] + 1) / (sum(counts) + 5))
         seen = m.lane_seen.get(hero)
-        if seen and (n := sum(seen.values())) >= 5:
+        if seen and (n := sum(seen.values())) >= LANE_SEEN:
             s += 3 * math.log(0.06 + 0.88 * seen[lane_of(p, side)] / n)
         if hero == m.me and core is not None:
             s += math.log(0.95 if core == (p <= 3) else 0.05)
@@ -209,20 +218,32 @@ class Situation:
     why_not: dict = field(default_factory=dict)  # closed action -> reason, for the log and corrections
 
     @property
+    def laning(self):
+        return self.phase in LANING
+
+    @property
     def job(self):
-        return PLAYBOOK["positions"][str(self.position or 1)][self.phase]
+        return (
+            PLAYBOOK["start"] if self.phase == "start" else PLAYBOOK["positions"][str(self.position or 1)][self.phase]
+        )
 
 
 def assess(m, now):
     """Everything the harness knows about this moment."""
-    s = Situation()
-    s.minute = max(0.0, (m.clock(now) or 0) / 60)
+    s, clock = Situation(), m.clock(now)
+    s.minute = max(0.0, (clock or 0) / 60)
     s.team, s.enemies = positions(m), positions(m, False)
     s.position, s.sure = s.team.get(m.me, (None, 0.0))
-    s.lane = lane_of(s.position, m.side) if s.position else None
+    # Where the player went beats what the hero is usually played as. Until they are in a lane we say we don't know it,
+    # because a wrong guess here makes every other rule argue against the player.
+    s.lane = laning_in(m, m.me)
+    if not s.lane and s.position and (m.position_override or s.minute >= 1.5):
+        s.lane = lane_of(s.position, m.side)
     own_tower = s.lane is None or f"{s.lane} T1" in m.standing[m.side]
     s.phase = (
-        "lane"
+        "start"
+        if clock is not None and clock < CREEPS_MEET
+        else "lane"
         if s.minute < EARLIEST["any tier 1 tower"] or (s.minute < 10 and own_tower)
         else "early"
         if s.minute < EARLIEST["roshan"]
@@ -256,7 +277,7 @@ def assess(m, now):
 
 def relevant(name, s):
     """Is this timer this position's business now?"""
-    p, lane = s.position or 1, s.phase == "lane"
+    p, lane = s.position or 1, s.laning
     if "water" in name:
         return p == 2
     if "power" in name:
@@ -295,6 +316,9 @@ def sensible(m, s):
             s.why_not[name] = reason
 
     move("keep", "nothing new is worth saying: the player goes on with the current job", True)
+    if s.phase == "start":
+        opening(m, s, move, strong)
+        return
     own = LANE_WORD.get(s.lane, "your")
     move(
         "farm_lane",
@@ -417,13 +441,48 @@ def sensible(m, s):
     )
 
 
+def opening(m, s, move, strong):
+    """Before the creeps: fight at level 1 with those who are there, or walk to the lane. Nothing else exists yet."""
+    fight, (with_us, against) = s.fight, s.close
+    inside = bool(fight and fight.inside)
+    good = strong and with_us >= max(2, against)
+    move(
+        "go_lane",
+        "walk to the player's own lane in time for the first creeps",
+        not (inside and good),
+        "the team is fighting right here",
+    )
+    move(
+        "start_fight",
+        f"fight at level 1 with the teammates who are here: {with_us} of us, {against} of them in sight",
+        good and (against > 0 or with_us >= 3),
+        "not enough teammates here for a fight",
+    )
+    if fight:
+        even = strong and fight.ours + (0 if inside else 1) >= fight.theirs
+        move(
+            "join_fight", f"fight near {fight.place} with the team", even and fight.seconds <= 10, "bad odds or too far"
+        )
+        move("leave_fight" if inside else "skip_fight", "don't take this fight", not even, "the odds are fine")
+    move("play_safe", "step back to the teammates", not strong or against > with_us, "nothing dangerous is happening")
+    move(
+        "ward",
+        "place vision, naming the place",
+        s.position in (4, 5) and m.has("ward_observer", "ward_dispenser") is not False,
+    )
+    for name in ("farm_lane", "farm_jungle", "take_tower", "roshan", "high_ground", "smoke", "rotate", "heal", "buy"):
+        s.why_not[name] = "the first creeps are not here yet"
+
+
 # ---------- in words, for the model ----------
 def describe(m, s):
     """Lines for the facts."""
     kb, out = m.kb, []
     sure = "" if s.sure > 0.6 else ", not certain"
     if s.position:
-        lane = f", {LANE_WORD[s.lane]} lane" if s.phase == "lane" else ""
+        lane = f", {LANE_WORD[s.lane]} lane" if s.laning and s.lane else ""
+        if s.laning and not s.lane:
+            sure = ". This is a guess from the hero, and the player's lane is not known yet"
         out.append(f"YOUR POSITION {s.position}, {NAMES[s.position]}{lane}{sure}")
         mates = [f"{kb.name(h)} {NAMES[p]}" for h, (p, _) in sorted(s.team.items(), key=lambda x: x[1][0]) if h != m.me]
         out.append("TEAM ROLES " + ", ".join(mates))
@@ -434,6 +493,8 @@ def describe(m, s):
             f"LAST HITS {have}. Professionals in this position have about {expected(s.position, s.minute)} by now"
         )
     out.append(f"GAME STATE {s.state}")
+    if s.phase == "start":
+        out.append(f"AROUND YOU {s.close[0]} of our heroes including you, {s.close[1]} of theirs in sight")
     if s.fight:
         f = s.fight
         more = f", {f.missing} more enemies not visible" if f.missing else ""
@@ -447,7 +508,7 @@ def describe(m, s):
         out.append(
             "ENEMIES MISSING " + ", ".join(f"{kb.name(h)}{f' {t} s' if t is not None else ''}" for h, t in s.missing)
         )
-    if s.phase != "lane" and m.icons_work:  # without a readable minimap nothing can be called safe
+    if not s.laning and m.icons_work:  # without a readable minimap nothing can be called safe
         good = [p for p, why in s.places.items() if not why]
         bad = [f"{p} ({why})" for p, why in s.places.items() if why]
         out += [f"SAFE PLACES TO FARM {', '.join(good)}"] if good else []
@@ -465,25 +526,38 @@ def expected(position, minute):
 
 def card(s):
     """This position in this stage, for the system prompt."""
-    j = s.job
+    j, known = s.job, s.position and not (s.laning and not s.lane)
     return "\n".join(
         [
-            f"THE PLAYER IS POSITION {s.position or '1-5 (unknown)'}"
-            + (f", THE {NAMES[s.position].upper()}" if s.position else ""),
+            f"THE PLAYER IS POSITION {s.position}, THE {NAMES[s.position].upper()}"
+            if known
+            else "THE PLAYER'S LANE IS NOT KNOWN YET. Say 'your lane', never top, mid or bottom lane.",
             PLAYBOOK["phases"][s.phase],
             f"The job now: {j['job']}",
             f"Good advice now: {j['good']}",
             f"Wrong advice now: {j['never']}",
-            PLAYBOOK["states"][s.state] if s.phase != "lane" else "",
-            *PLAYBOOK["map_rules"][: 2 if s.phase == "lane" else 4],
+            PLAYBOOK["states"][s.state] if not s.laning else "",
+            *PLAYBOOK["map_rules"][: 2 if s.laning else 4],
         ]
     )
 
 
 def focus(s):
     """What a plan may aim for. The same idea as `sensible`, but for minutes instead of seconds."""
-    p, lane, early = s.position or 1, s.phase == "lane", s.phase == "early"
-    if lane:
+    p, early = s.position or 1, s.phase == "early"
+    if s.phase == "start":
+        lane = "walk to your lane with your lane partner"
+        return (
+            [lane, "stay with the group and fight at level 1"]
+            if s.close[0] < 3
+            else [
+                "fight at level 1 with the group, then go to your lane",
+                lane,
+            ]
+        )
+    if s.laning and not s.lane:
+        return ["get to your lane and win the first waves", "stay alive and get the first levels"]
+    if s.laning:
         own = {
             1: ["farm the lane safely", "survive a hard lane and farm what is left", "win the lane with good trades"],
             2: ["win last hits and runes in mid", "survive a hard mid lane", "use a rune to help a side lane"],
@@ -528,7 +602,7 @@ def focus(s):
 # ---------- the check ----------
 FIGHTING = ("lane_kill", "join_fight", "start_fight", "smoke", "rotate")
 NEGATED = re.compile(
-    r"\b(?:don't|do not|never|no|not|avoid|without|until|before|instead of|leave|skip|ignore|away from|stay out)\b",
+    r"\b(?:don't|do not|never|no|not|avoid|without|instead of|leave|skip|ignore|away from|stay out)\b",
     re.I,
 )
 SIEGE = re.compile(  # "last hit creeps near T1" is farming, "hit T1" is not
@@ -555,6 +629,11 @@ BACKWARDS = re.compile(
     r"|\b(?:free|safe|open|empty)\b[^.;]{0,30}\b(?:missing|not visible|unseen)\b",
     re.I,
 )
+GO_HOME = re.compile(
+    r"\b(?:back|return|go|retreat|run|walk|teleport|tp)\b[^.;,]{0,12}\b(?:to|into) "
+    r"(?:(?:the|our|your) )?(?:base|fountain)\b",
+    re.I,
+)
 FINE = re.compile(r"\b(?:not|never|isn't|until|unless|un|stay|play|be|keep|no)\b", re.I)
 OTHER_LANE = {
     "top": re.compile(r"\btop\b", re.I),
@@ -566,12 +645,27 @@ OTHER_LANE = {
 def orders(text):
     """Only the parts that tell the player to do something. "Don't take the tower yet" is fine advice."""
     parts = re.split(r"[.;,:]|\b(?:and|then|but)\b", text)
-    return ". ".join(p.strip() for p in parts if not NEGATED.search(p))
+    parts = [
+        re.split(r"\b(?:until|before)\b", p, flags=re.I)[0] for p in parts
+    ]  # "farm mid until 6" is an order to farm
+    return ". ".join(p.strip() for p in parts if p.strip() and not NEGATED.search(p))
 
 
 def backwards(text):
     wrong = BACKWARDS.search(text) and not FINE.search(text)
     return ["missing enemies make a place dangerous, not free"] if wrong else []
+
+
+def chased_away(s, text):
+    """Is a laning player told to stay away from their own lane? `Don't leave top` is fine, `avoid top` is not."""
+    if s.phase != "lane" or not s.lane:
+        return []
+    text = re.sub(r"\b(?:don't|do not|never|not) (?:leave|abandon|give up)\b", "", text, flags=re.I)
+    word = LANE_WORD[s.lane]
+    away = r"\b(?:don't|do not|never|not|avoid|leave|skip|away from|out of)\b(?:(?!\b(?:past|beyond)\b)[^.;,]){0,25}"
+    if re.search(away + rf"\b{word}\b" + r"(?! (?:river|jungle|rune|side|T\d|tower))", text, re.I):
+        return [f"{word} is the player's own lane: help them there instead of sending them away"]
+    return []
 
 
 def check(m, s, text, action=None, plan=False):
@@ -580,7 +674,8 @@ def check(m, s, text, action=None, plan=False):
     bad, lane, says = [], s.phase == "lane", orders(text)
     can = set(s.actions)
     if plan:
-        can |= {"smoke", "take_tower", "start_fight", "join_fight"} if not lane else set()
+        can |= {"start_fight", "join_fight"} if not lane else set()
+        can |= {"smoke", "take_tower"} if not s.laning else set()
         can |= {"roshan"} if s.minute >= EARLIEST["roshan"] - 1 else set()
         can |= {"high_ground"} if s.minute >= EARLIEST["high ground"] else set()
         can |= {"lane_kill"} if lane and s.position in (2, 3, 4) else set()
@@ -607,23 +702,36 @@ def check(m, s, text, action=None, plan=False):
             "don't send the player into a kill: "
             + s.why_not.get("lane_kill" if lane else "start_fight", "this is not a fighting move")
         )
-    if HIDING.search(says) and not ({action} if action else can) & {
-        "play_safe",
-        "heal",
-        "defend",
-        "take_tower",
-        "high_ground",
-    }:
+    if s.laning and "heal" not in s.actions and GO_HOME.search(says) and not {action} & {"buy", "defend"}:
+        bad.append("don't send the player to the base: nothing is wrong with them")
+    if action not in ("play_safe", "heal", "leave_fight", "skip_fight"):
+        bad += chased_away(s, text)
+    if s.laning and not s.lane:
+        if re.search(r"\b(?:farm|last hits?|win|hold|return)\b[^.;,]{0,20}\b(?:top|mid|bot(?:tom)?)\b", says, re.I):
+            bad.append("we don't know yet which lane is the player's: say 'your lane'")
+    if (
+        s.phase != "start"
+        and HIDING.search(says)
+        and not ({action} if action else can)
+        & {
+            "play_safe",
+            "heal",
+            "defend",
+            "take_tower",
+            "high_ground",
+        }
+    ):
         bad.append("don't send the player to a tower: nothing dangerous is happening")
     if re.search(r"\bsmoke\b", says, re.I) and "smoke" not in can:
         bad.append("smoke makes no sense now")
     if (
         lane
+        and s.lane
         and s.position != 2
         and "rotate" not in ({action} if action else can)
         and action not in ("join_fight", "skip_fight", "rune")
     ):
-        away = [LANE_WORD[k] for k, r in OTHER_LANE.items() if k != s.lane and r.search(says)] if s.lane else []
+        away = [LANE_WORD[k] for k, r in OTHER_LANE.items() if k != s.lane and r.search(says)]
         if away:
             bad.append(f"stay with the player's own lane ({LANE_WORD[s.lane]}), don't mention {' or '.join(away)}")
         partner = {1: 5, 5: 1, 3: 4, 4: 3}.get(s.position)
@@ -651,6 +759,8 @@ def news(b, s, m):
     if b is None:
         return []
     out, f = [], s.fight
+    if s.phase == "start" and "start_fight" in s.actions and "start_fight" not in b.actions:
+        out.append(("opening", f"{s.close[0]} of us are together before the creeps, {s.close[1]} of them in sight"))
     if f and not f.inside and not b.fight:
         out.append(("fight", f"a fight started near {f.place}, {f.ours} of ours against {f.theirs} of theirs"))
     if s.rune and s.position != 1 and (not b.rune or b.rune[0] != s.rune[0]):

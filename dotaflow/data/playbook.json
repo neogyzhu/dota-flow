@@ -2,10 +2,16 @@
  "_comment": "What each position does in each phase. Edit freely: changes apply on the next start. Sources and reasoning: docs/PLAYBOOK.md. Numbers (timings, last hits) are measured and live in benchmarks.json.",
  "names": {"1": "carry", "2": "mid", "3": "offlaner", "4": "soft support", "5": "hard support"},
  "phases": {
+  "start": "Before the first creeps meet. Nobody has farm yet. Teams either group up to fight at level 1 or walk to their lanes.",
   "lane": "Laning stage. Everyone is in their own lane. Gold, experience and staying alive decide this stage. No team fights, no sieges, no Roshan.",
   "early": "The map opens after laning. First tier 1 towers fall, supports and mid move around, carries farm their first big item.",
   "mid": "Mid game. Item timings decide fights. Roshan, vision and tier 2 towers become real goals for the team that is ahead or wins a fight.",
   "late": "Late game. One lost fight can end it. Buyback, vision, Roshan and staying together before big fights matter most."
+ },
+ "start": {
+  "job": "Use the time before the creeps: stay with teammates who are grouped, and be in your own lane when the first creeps meet.",
+  "good": "If teammates are together, stay with them, hit the same enemy and fight only with equal or more heroes near you. Leave when someone is low or they get more heroes. Then walk to your own lane.",
+  "never": "Never talk about farming, levels or items yet. Never go in alone. Never claim to know which lane is the player's when the FACTS don't say it."
  },
  "positions": {
   "1": {

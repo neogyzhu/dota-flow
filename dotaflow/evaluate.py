@@ -2,6 +2,7 @@
 
 import json
 import time
+from collections import Counter
 
 import cv2
 import numpy as np
@@ -90,6 +91,7 @@ def situation(kb, spec):
     ours, theirs = ("score_radiant", "score_dire") if spec["side"] == "Radiant" else ("score_dire", "score_radiant")
     m.read = {ours: a, theirs: b, "tp": 1} | spec["numbers"]
     m.health = spec.get("health", 0.9)
+    m.lane_seen = {h: Counter({lane: 15}) for h, lane in spec.get("lanes", {}).items()}  # as if watched since 0:30
     return m
 
 

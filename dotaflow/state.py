@@ -46,7 +46,7 @@ class Match:
         self.seen = {}  # hero -> (x, y, monotonic time)
         self.icons_work = False
         self._clock = None  # (clock value, monotonic time)
-        self.read = {}
+        self.read, self._printed = {}, None  # _printed: the last clock exactly as read, and when
         self.items = []
         self.health, self.health_drop = None, 0.0
         self.events, self.samples = deque(maxlen=200), []
@@ -318,9 +318,13 @@ class Match:
             self.icons_work = self.icons_work or bool(found)
             self.seen.update({h: (*xy, now) for h, xy in found.items()})
             c = self.clock(now)
-            if c is not None and 30 <= c <= 300 and now - self._lane_at >= 1:
+            if c is not None and playbook.CREEPS_MEET <= c <= 300 and now - self._lane_at >= 1:
                 self._lane_at = now
                 for h, xy in found.items():
+                    mates = self.team() if h in self.team() else self.team(False)
+                    group = sum(playbook.dist(xy, found[x]) < playbook.NEAR for x in mates if x in found)
+                    if c < 90 and group >= 3:
+                        continue  # still together after a fight at level 1: that is nobody's lane
                     if lane := playbook.lane_at(*xy):
                         self.lane_seen.setdefault(h, Counter())[lane] += 1
 
@@ -329,7 +333,10 @@ class Match:
         now = time.monotonic() if now is None else now
         with self.lock:
             c = parse_clock(r.get("clock"))
-            if c is not None:
+            c, counting = self._signed(c, now)
+            if counting:
+                self._clock = (c, now)
+            elif c is not None:
                 old = self.clock(now)
                 # A big jump must be seen twice, so one misread digit can't move the clock.
                 if old is None or abs(c - old) < 20 or abs(c - self.read.get("_jump", 1e9)) < 20:
@@ -352,6 +359,14 @@ class Match:
             if isinstance(r.get("tp"), int) and 0 <= r["tp"] <= 9:  # more than that is the cooldown, not the count
                 self.read["tp"] = r["tp"]
             self._sample(now)
+
+    def _signed(self, c, now):
+        """Before the creeps the clock counts down. Without this, 0:40 left would look like 0:40 played.
+        Returns (clock, whether it is certainly counting down)."""
+        before, self._printed = self._printed, (c, now)
+        if c is None or not before or before[0] is None or not 0 <= c <= before[0] - 2 or before[0] > 100:
+            return c, False
+        return (-c, True) if abs(before[0] - c - (now - before[1])) < 2.5 else (c, False)
 
     def _sample(self, now):
         c = self.clock(now)
@@ -531,7 +546,7 @@ class Match:
                     who.append(f"{5 - len(team)} hero not recognised")
                 out.append(f"{title} " + ("; ".join(who) or "unknown"))
             if self.towers_known:
-                if s.phase != "lane":  # naming targets this early only tempts the model
+                if not s.laning:  # naming targets this early only tempts the model
                     out.append("THEIR outermost towers: " + ", ".join(self.next_towers(enemy_side)))
                 out.append("OUR outermost towers: " + ", ".join(self.next_towers(self.side)))
                 down = [9 - len(self.standing[s]) for s in (enemy_side, self.side)]

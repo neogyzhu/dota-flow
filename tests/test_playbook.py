@@ -41,7 +41,7 @@ LANING = {"luna": "Radiant bot T1", "lich": "Radiant bot T1", "zuus": "Radiant m
 
 
 def test_positions_come_from_the_heroes(m):
-    s = at(m, 1)
+    s = at(m, 2)
     assert {h: p for h, (p, _) in s.team.items()} == {"luna": 1, "zuus": 2, "axe": 3, "tiny": 4, "lich": 5}
     assert s.lane == "bot" and s.enemies["sven"][0] == 1
 
@@ -67,6 +67,50 @@ def test_lanes_are_counted_while_watching(m):
     for i in range(6):
         m.set_positions({"luna": (215, 239), "zuus": (137, 141)}, 1000.0 + i)
     assert m.lane_seen["luna"] == {"bot": 6} and m.lane_seen["zuus"] == {"mid": 6}
+
+
+GROUPED = dict.fromkeys(("luna", "lich", "zuus", "axe", "sven", "lion"), "mid river")
+
+
+def test_before_the_creeps_a_group_in_mid_is_a_fight_not_a_lane(m):
+    """The owner's match: a carry grouped in mid at level 1 was told to farm mid until level 6."""
+    s = at(m, -0.2, **GROUPED)
+    assert s.phase == "start" and s.lane is None
+    assert "start_fight" in s.actions and "farm_lane" not in s.actions
+    assert not playbook.check(m, s, "Fight mid with Zeus and Axe, hit Sven together", "start_fight")
+    for bad in ("Farm mid until level 6", "Take last hits in mid", "Take mid tower", "Return to mid lane"):
+        assert playbook.check(m, s, bad, plan=True), bad
+    assert "never top, mid or bottom" in playbook.card(s) and "not known yet" in m.facts(s)
+    assert not any("farm" in f or "mid" in f for f in playbook.focus(s))
+    alone = at(m, -0.2, luna="Radiant bot T2", lich=("mid river", 20), zuus=("mid river", 20), axe=("mid river", 20))
+    assert "go_lane" in alone.actions and "start_fight" not in alone.actions
+
+
+def test_the_lane_is_where_the_player_goes(m):
+    start = time.monotonic()
+    m._clock = (30, start)
+    mid = {h: (137, 141) for h in ("luna", "lich", "axe", "sven")}
+    for i in range(20):  # still brawling in mid when the creeps meet
+        m.set_positions(mid, start + i)
+    assert "luna" not in m.lane_seen and playbook.assess(m, start + 20).lane is None
+    for i in range(20, 27):
+        m.set_positions({"luna": TOWERS["Dire"]["top T1"], "lich": (40, 60)}, start + i)
+    s = playbook.assess(m, start + 27)
+    assert s.lane == "top"  # people usually play her bottom; she is here now
+
+
+def test_nobody_is_sent_away_from_their_own_lane(m):
+    s = at(m, 3, **LANING)
+    for bad in ("Don't go bottom", "Avoid the bottom lane", "Go back to base", "Do not fight in bottom lane"):
+        assert playbook.check(m, s, bad, plan=True), bad
+    for good in (
+        "Don't leave bottom for mid",
+        "Never walk past bottom river alone",
+        "Avoid bottom river while Bane is missing",
+    ):
+        assert not playbook.check(m, s, good, plan=True), good
+    m.health = 0.2
+    assert not playbook.check(m, at(m, 3, **LANING), "Go back to base and heal", "heal")
 
 
 def test_the_player_can_set_the_position(m):
@@ -227,7 +271,7 @@ def test_plans_have_different_goals(m):
 
 def test_every_position_has_a_card_for_every_stage(m):
     for p in "12345":
-        for phase in playbook.PLAYBOOK["phases"]:
+        for phase in set(playbook.PLAYBOOK["phases"]) - {"start"}:  # before the creeps everyone does the same
             assert set(playbook.PLAYBOOK["positions"][p][phase]) == {"job", "good", "never"}
 
 

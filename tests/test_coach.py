@@ -3,6 +3,7 @@
 import re
 import time
 
+from dotaflow import playbook
 from dotaflow.brain import Interrupted
 from dotaflow.coach import Coach
 from dotaflow.overlay import render, small, small_recap
@@ -136,6 +137,19 @@ def test_advice_for_the_wrong_hero_is_dropped_after_a_correction(kb, screen):
         assert coach.match.plan["headline"] == f"Plan for {planned[1]}" and coach.view()["new_hero"]
     finally:
         coach.stop.set()
+
+
+def test_a_plan_for_the_wrong_lane_disappears(kb):
+    coach = Coach(CFG, kb, Screen(), FakeBrain(), Recorder(enabled=False))
+    m = coach.match
+    s = playbook.Situation(position=2, lane="mid", minute=1.0)
+    coach.follow_role(m, s, 0.0)
+    m.plan = PLAN
+    s.position, s.lane = 1, "top"
+    coach.follow_role(m, s, 1.0)
+    assert m.plan and coach.role[1] == "mid"  # one odd look changes nothing
+    coach.follow_role(m, s, 4.5)
+    assert m.plan is None and coach.role[:2] == (1, "top") and coach.plan_now.is_set()
 
 
 def test_an_event_interrupts_a_routine_call_and_the_order_shows_early(kb, screen):

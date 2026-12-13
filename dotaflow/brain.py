@@ -26,6 +26,8 @@ How good coaches talk:
 - The goal changes with the game: farm, hold the lane, take runes, move to another lane, avoid a fight, avoid an area, smoke, \
 place vision, defend, or take something. Pick what fits this position and this minute, not what sounds exciting.
 - Fights need numbers, health, big spells and a reason. If those are missing, the right call is to do something else.
+- The player is somewhere for a reason. Help with what they and the teammates around them are doing now. Send them away only \
+when FACTS show a danger there.
 - Use the map: enemies seen far away make this side safe, enemies missing make it dangerous.
 - A spell or item that FACTS list as not ready cannot be used now.
 
@@ -391,6 +393,7 @@ class Brain:
                 out["fight_when"].append("enemies who are missing are a reason not to fight")
             for k in ("win_condition", "avoid", "respect_why", "item_why"):
                 out[k] = ["write real names and reasons instead of <>"] if "<" in o[k] else []
+            out["avoid"] += playbook.chased_away(s, "avoid " + o["avoid"])
             if re.search(r"\bmissing\b", o["where"]):
                 out["where"].append(
                     "for `where`, say where enemies were seen. Missing enemies are no reason to go somewhere"

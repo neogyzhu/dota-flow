@@ -29,7 +29,12 @@ Updated 2026-12-12. Patch 7.42a.
 - `./dev learn`: grades calls and finds lessons. Tested with made-up outcomes only; there are no recorded matches yet.
 - Hero: named for 45 seconds on the panel and once in the terminal, not after every reading. Ctrl+Alt+N takes the hero selected in Dota (also one
   without a recognised portrait), or steps on when pressed again. Answers still being written for the old hero are dropped. Tested with fakes only.
-- `./dev check`: 130 tests.
+- **Lane from where the player goes, and a stage before the creeps** (docs/PLAYBOOK.md). The owner's live match: a carry grouped in mid for a level 1 fight was
+  told to farm mid until level 6, then to leave top. Rebuilt as situations 13-15, three answers each, 9B on the Mac: the old version planned for the
+  wrong lane in 9 of 9 plans, the new one in none. One of nine calls was withheld by a rule. The twelve older situations: 14 of 15 calls fit
+  (23 of 24 before); that run was cut short once because the Mac ran out of memory, so most have one answer instead of two.
+  Not rerun: the reading part of the evaluation (nothing there changed).
+- `./dev check`: 135 tests.
 
 ## Not tested: be honest about these
 
@@ -41,6 +46,9 @@ Updated 2026-12-12. Patch 7.42a.
 - Triggers on real video: deaths, towers falling and health drops are only tested with made-up frames.
 - Advice quality has only been read by the agent, not by a strong Dota player. The same goes for the playbook text and for `fits` in the situations.
 - Position detection is only tested on made-up line-ups and one still frame. Ctrl+Alt+1 to 5 is untested on Windows.
+
+- The clock before the creeps: we have no picture of it, so we don't know if a minus is printed. Both ways are handled, with made-up readings.
+- The lane needs the player's own icon to be found on the minimap. If `RULES` keeps saying "lane not known yet" after 1:00, that is what fails.
 
 ## Known weak points
 
@@ -79,6 +87,7 @@ Updated 2026-12-12. Patch 7.42a.
 
 ## Log
 
+- 2026-12-12: lane from where the player goes, start stage, no more "avoid your own lane" or "go to base" while healthy, "farm X until Y" is checked.
 - 2026-12-12: the owner saw "you are: Troll Warlord" without end and a wrong hero. It means Dota sent no data for the own hero, so the screen was read.
 - 2026-12-12: playbook around the model, fight recap, grading of calls, event-driven calls (25 s instead of 6 s), slower panel, situations in the evaluation.
 - 2026-12-12: calls shown while still being written, events interrupt routine work, whole-screen picture dropped from calls, 9B default.
