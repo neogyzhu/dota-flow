@@ -563,7 +563,7 @@ class Coach:
         if r and r["dead"] and not dead:
             r = None  # back alive: gone at once, even before the other thread notices
         # After "nothing new" the last call stays only until it has been read, then the job from the plan takes over.
-        old = dead or (self.quiet and age > self.cfg["brain"].get("min_show", 8))
+        old = dead or not self.calls_at or (self.quiet and age > self.cfg["brain"].get("min_show", 8))
         return {
             "status": self.status,
             "live": self.in_match and m.ready(),
