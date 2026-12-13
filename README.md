@@ -26,11 +26,15 @@ blue is times and objectives. A yellow CAREFUL or red DANGER label means you are
 | Ctrl+Alt+ | |
 |---|---|
 | N | wrong or missing hero: step to the next one |
+| 1 to 5 | your position, if the coach has it wrong (1 carry, 2 mid, 3 offlane, 4 and 5 support) |
 | H | hide or show |
 | C | small panel or everything at once |
 | P | new plan now |
 | G / B | good call / bad call (becomes training data) |
 | Q | quit |
+
+The coach speaks when something changes, not all the time. While you are dead the panel explains the last fight; it goes away when you respawn.
+`start.bat learn` shows what your recorded matches say about the advice, and gives the coach lessons from them.
 
 Settings are in `config.toml`. The model is `9b` by default: the smartest, and about
 8 GB of graphics memory. If advice is slow or Dota loses frames, set `model = "4b"` (about twice as fast) and run `setup.bat` again.
@@ -47,13 +51,15 @@ the model was asked and its answer.
 | READ | the hero name and numbers the model read. Only used while Dota sends nothing |
 | WAIT | what is missing before coaching can start |
 | STATE | something happened: a death, a tower, a big hit, the match is ready |
+| RULES | your position and stage, and answers that were sent back, with the reason |
+| RECAP / LEARN | the record of a fight; how a call turned out a minute later |
 | CALL / PLAN / REVIEW | why the model was asked, what it said and how long it took |
 | ERROR | something failed, with the reason |
 
 The folder `debug` holds the latest pictures the model was given, and the newest data from Dota without names or ids. If the hero name isn't readable in
 `debug\1-numbers-and-hero-name.png`, the model can't read it either.
 
-- Tell it your hero: `start.bat run --hero "Crystal Maiden"`, or Ctrl+Alt+N during the match.
+- Tell it your hero: `start.bat run --hero "Crystal Maiden"`, or Ctrl+Alt+N during the match. Your position: `--position 1`.
 - See full questions and answers live: `start.bat run --everything`.
 - Check a screenshot: `start.bat calibrate shot.png`.
 

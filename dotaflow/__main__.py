@@ -6,7 +6,7 @@ import time
 
 import cv2
 
-from . import config, trace
+from . import config, learn, trace
 from .trace import step
 
 NOTICE = """
@@ -144,7 +144,10 @@ def play(args, cfg):
         data_feed(args, cfg)
         feed = Feed(cfg["gsi"]["port"], feed_token())
         feed = feed if feed.start() else None
+    brain.lessons = learn.load()
     coach = Coach(cfg, kb, source, brain, Recorder(cfg["record"]["enabled"] and not demo), hero, feed)
+    if args.position:
+        coach.set_position(args.position)
     try:
         if demo and args.headless:
             return headless(coach)
@@ -176,7 +179,10 @@ def play(args, cfg):
             timer.timeout.connect(show)
             timer.start(100)
             viewer.show()
-        step("START", "running. Ctrl+Alt+ N wrong hero, H hide, C compact, P new plan, G good, B bad, Q quit")
+        step(
+            "START",
+            "running. Ctrl+Alt+ N wrong hero, 1-5 your position, H hide, C compact, P new plan, G good, B bad, Q quit",
+        )
         app.exec()
     finally:
         coach.stop.set()
@@ -196,12 +202,15 @@ def headless(coach):
 
 
 def evaluate(args, cfg):
-    from .evaluate import run
+    from .evaluate import run, scenarios
 
     kb, brain = make_brain(cfg)
     server = start_server(cfg, brain)
     try:
-        run(brain, kb, advice=not args.quick)
+        if not args.scenarios:
+            run(brain, kb, advice=not args.quick)
+        if not args.quick:
+            scenarios(brain, kb, args.scenarios or 1)
     finally:
         if server:
             server.close()
@@ -256,15 +265,18 @@ def main():
     a.add_argument("--headless", action="store_true")
     for x in (run, a):
         x.add_argument("--hero", help='your hero, if it isn\'t found by itself, for example --hero "faceless void"')
+        x.add_argument("--position", type=int, choices=range(1, 6), help="1 carry, 2 mid, 3 offlane, 4/5 support")
         x.add_argument("--everything", action="store_true", help="also show the full questions sent to the model")
     a = sub.add_parser("eval", help="score vision and print advice on test frames")
     a.add_argument("--quick", action="store_true", help="vision only")
+    a.add_argument("--scenarios", type=int, metavar="N", help="only the advice rules: every situation N times")
     a = sub.add_parser("calibrate", help="show what the vision layer finds on a screenshot")
     a.add_argument("path")
     a = sub.add_parser("shot", help="render the overlay to overlay.png")
     a.add_argument("path", nargs="?")
     a = sub.add_parser("gsi", help="make Dota send us its match data (adds one settings file to Dota)")
     a.add_argument("--remove", action="store_true", help="take that file out again")
+    sub.add_parser("learn", help="what your recorded matches say about the advice, and lessons for the next match")
     for a in sub.choices.values():
         a.add_argument("--model", choices=["2b", "4b", "9b"], help="override the model size in config.toml")
     args = p.parse_args()
@@ -273,6 +285,7 @@ def main():
     trace.setup(getattr(args, "everything", False) or cfg.get("debug", {}).get("everything", False))
     commands = {"run": play, "demo": play, "setup": setup, "eval": evaluate, "calibrate": calibrate, "shot": shot}
     commands["gsi"] = data_feed
+    commands["learn"] = lambda args, cfg: learn.report()
     commands[args.command](args, cfg)
 
 

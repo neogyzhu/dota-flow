@@ -18,7 +18,7 @@ superseding record and say why.
 ## What the owner has decided
 
 - Two inputs: Dota's own data feed (GSI) for exact own-hero facts, screenshots for the rest. Each covers for the other (0006).
-- The AI makes the calls. No rule-based tips shown as coaching (0002).
+- The AI makes the calls. No rule-based tips shown as coaching (0002). Rules decide what it may choose from, by position and stage (0007).
 - Advice must go well beyond timers and item reminders: tactics, team strategy, routes to winning.
 - Runs locally on a Windows gaming PC. The owner develops on a Mac and plays on Windows.
 
@@ -31,6 +31,8 @@ The owner is not an ML engineer. Explain training and model choices in plain wor
 ./dev check      # format + lint + tests. Run before saying anything is done
 ./dev test -k x  # some tests
 ./dev eval       # real model on real frames: reading accuracy + advice quality (needs the model)
+./dev eval --scenarios 3   # only the advice rules: situations that went wrong before, 3 times each
+./dev learn      # what recorded matches say about the advice
 ./dev demo PATH  # run the whole coach on a video or a folder of screenshots
 start.bat        # Windows: play with the coach
 ```
@@ -40,6 +42,8 @@ start.bat        # Windows: play with the coach
 - `capture.py` frames in. `gsi.py` Dota's data feed. `eyes.py` exact image matching. `state.py` facts, history, events.
 - `knowledge.py` + `data/` Dota knowledge. `brain.py` prompts, schemas, model calls.
 - `coach.py` threads and timing. `overlay.py` the window. `recorder.py` training data.
+- `playbook.py` + `data/playbook.json`: position, stage, allowed moves, and the check on every sentence (0007).
+- `recap.py` the fight record shown while dead. `learn.py` grades calls by what happened next.
 - `install.py` downloads the runtime and models. All under `dotaflow/`.
 
 ## Hard rules
@@ -71,6 +75,7 @@ Privacy:
 
 ## Definition of done
 
+- A silly call from a real match becomes a situation in `data/scenarios.json` before it is fixed.
 - Behaviour is covered by a test and `./dev check` passes.
 - Prompt, schema, model or vision changes: run `./dev eval` before and after, and report both.
 - Overlay changes: render it and look at the picture.

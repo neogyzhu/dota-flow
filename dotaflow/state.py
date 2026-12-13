@@ -5,6 +5,7 @@ import threading
 import time
 from collections import Counter, deque
 
+from . import playbook
 from .eyes import TOWERS, place_name
 from .trace import step
 
@@ -52,6 +53,10 @@ class Match:
         self.deaths = []  # (clock, what the situation was), for the review
         self.calls = deque(maxlen=40)
         self.plan = None
+        self.lane_seen, self._lane_at = {}, 0.0  # hero -> how often it was seen in each lane early on
+        self.position_override = None  # 1-5, chosen by the player
+        self.fallen = deque(maxlen=20)  # (time, hero, where or None) for every death
+        self.trail = deque(maxlen=40)  # once a second: own health and mana, heroes around us, enemies missing
 
     # ---------- identity ----------
     @property
@@ -253,13 +258,20 @@ class Match:
     def _life(self, h, died):
         """A hero died or came back."""
         me, who = h == self.me, self.kb.name(h)
+        if died:
+            self.fallen.append((time.monotonic(), h, self.seen[h][:2] if h in self.seen else None))
         if died and me and self.clock() is not None:
             self.deaths.append((self.clock(), self._death_context()))
         if died:
             text = "You died" if me else f"{'Ally' if h in self.team() else 'Enemy'} {who} died"
-            self.event(f"{text} ({self.numbers_in_words()})")
+            self.event(f"{text} ({self.numbers_in_words()})", trigger=me or not self._elsewhere(h))
         else:
             self.event("You respawned" if me else f"{who} respawned", trigger=me)
+
+    def _elsewhere(self, h):
+        """Is this another lane's business? A death far away is no reason to disturb a laning player."""
+        a, b = self.seen.get(self.me), self.seen.get(h)
+        return bool(a and b and (self.clock() or 0) < 600 and playbook.dist(a, b) > 3500)
 
     def set_dead(self, flags):
         with self.lock:
@@ -299,6 +311,12 @@ class Match:
         with self.lock:
             self.icons_work = self.icons_work or bool(found)
             self.seen.update({h: (*xy, now) for h, xy in found.items()})
+            c = self.clock(now)
+            if c is not None and 30 <= c <= 300 and now - self._lane_at >= 1:
+                self._lane_at = now
+                for h, xy in found.items():
+                    if lane := playbook.lane_at(*xy):
+                        self.lane_seen.setdefault(h, Counter())[lane] += 1
 
     def set_read(self, r, now=None):
         """A reading of the HUD numbers. Implausible values are dropped, not stored."""
@@ -370,6 +388,39 @@ class Match:
                     last = c
         return out
 
+    # ---------- what the playbook asks ----------
+    def score_lead(self):
+        a, b = (self.read.get(k) for k in ("score_radiant", "score_dire"))
+        if a is None or b is None:
+            return 0
+        return a - b if self.side == "Radiant" else b - a
+
+    def health_now(self):
+        if self.health is not None:
+            return self.health
+        hp, top = self.read.get("hp"), self.read.get("hp_max")
+        return hp / top if hp is not None and top else None
+
+    def teleport_ready(self):
+        return bool(self.read.get("tp")) and not (self.own and self.own.tp_cooldown)
+
+    def has(self, *items):
+        """True or False when we know, None when we only have the screen, which can miss an item."""
+        return True if any(i in self.items for i in items) else False if self.own else None
+
+    def died_near(self, at, now):
+        return any(now - t < 8 and xy and playbook.dist(xy, at) < playbook.NEAR for t, _, xy in self.fallen)
+
+    def tower_threat(self, now=None):
+        """Our tower with at least two enemies in front of it, or None."""
+        now = time.monotonic() if now is None else now
+        here = [self.seen[h] for h in self.team(False) if h in self.seen and not self.is_dead(h)]
+        for t in sorted(self.standing.get(self.side, ())):
+            spot = TOWERS[self.side][t]
+            if sum(now - s[2] < 4 and playbook.dist(s, spot) < 1000 for s in here) >= 2:
+                return t
+        return None
+
     # ---------- derived facts ----------
     def numbers(self):
         # Count slots, not names: a hero we can't recognise is still alive and dangerous.
@@ -423,15 +474,15 @@ class Match:
             out.append(f"YOUR SPELLS ready: {', '.join(ready) or 'none'}; not ready: {', '.join(waiting) or 'none'}")
         return out
 
-    def facts(self):
+    def facts(self, s=None):
+        """Everything we know, in words. `s` is the playbook's view of this moment."""
         with self.lock:
             now, r, kb = time.monotonic(), self.read, self.kb
             c = self.clock(now)
             enemy_side = "Dire" if self.side == "Radiant" else "Radiant"
-            out = []
-            if c is not None:
-                phase = "laning" if c < 600 else "mid game" if c < 1500 else "late game"
-                out.append(f"CLOCK {mmss(c)} ({phase})")
+            s = s or playbook.assess(self, now)
+            out = [f"CLOCK {mmss(c)}"] if c is not None else []
+            out += playbook.describe(self, s)
             ours, theirs = (
                 ("score_radiant", "score_dire") if self.side == "Radiant" else ("score_dire", "score_radiant")
             )
@@ -474,12 +525,13 @@ class Match:
                     who.append(f"{5 - len(team)} hero not recognised")
                 out.append(f"{title} " + ("; ".join(who) or "unknown"))
             if self.towers_known:
-                out.append("ENEMY TOWERS you can take next: " + ", ".join(self.next_towers(enemy_side)))
+                if s.phase != "lane":  # naming targets this early only tempts the model
+                    out.append("THEIR outermost towers: " + ", ".join(self.next_towers(enemy_side)))
                 out.append("OUR outermost towers: " + ", ".join(self.next_towers(self.side)))
                 down = [9 - len(self.standing[s]) for s in (enemy_side, self.side)]
                 out.append(f"TOWERS destroyed: we took {down[0]}, they took {down[1]}")
             if c is not None:
-                soon = [f"{n} in {mmss(t)}" for n, t in kb.upcoming(c)]
+                soon = [f"{n} in {mmss(t)}" for n, t in kb.upcoming(c) if playbook.relevant(n, s)]
                 out.append("COMING UP " + (", ".join(soon) or "nothing in the next 2 minutes"))
             if self.events:
                 out.append(

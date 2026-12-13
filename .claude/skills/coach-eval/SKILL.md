@@ -25,6 +25,12 @@ A wrong fact is worse than a missing one: count them separately. Any new wrong f
 
 "True" = 0 fails the whole item. Quote the failures; don't average them away.
 
+## Layer 3: does it fit position and minute? (automatic)
+
+`./dev eval --scenarios 3` runs `dotaflow/data/scenarios.json`. Read two numbers: allowed at the first try (how well the prompt works) and
+fits the situation (the move is one a good coach would pick). `fits` is our judgement, not a strong player's. "Withheld" means silence; more than
+a few means the prompt and the rules disagree. Every silly call from a real match becomes a new situation.
+
 ## Common failures to look for
 
 - Names a hero, spell or item that isn't in the match, or gives a spell to the wrong hero.

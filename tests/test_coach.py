@@ -5,11 +5,14 @@ import time
 
 from dotaflow.brain import Interrupted
 from dotaflow.coach import Coach
-from dotaflow.overlay import render, small
-from dotaflow.preview import BASE, CALL, PLAN, REVIEW
+from dotaflow.overlay import render, small, small_recap
+from dotaflow.preview import BASE, CALL, PLAN, RECAP, REVIEW
 from dotaflow.recorder import Recorder
 
-CFG = {"eyes": {"fps": 50}, "brain": {"read_every": 0.1, "call_every": 0.3, "plan_every": 60}}
+CFG = {
+    "eyes": {"fps": 50},
+    "brain": {"read_every": 0.1, "call_every": 0.3, "plan_every": 60, "min_show": 0, "recap_after": 0.3},
+}
 
 
 class FakeBrain:
@@ -30,13 +33,17 @@ class FakeBrain:
             "hp_max": 1000,
         }
 
-    def call(self, m, minimap, trigger=None, early=None, stop=None):
+    def call(self, m, minimap, trigger=None, early=None, stop=None, s=None):
         self.n += 1
         self.triggers.append(trigger)
         return CALL | {"call": f"Call number {self.n} " + "xyz"[self.n % 3] * 20}
 
-    def strategy(self, m, minimap, trigger=None, stop=None):
+    def strategy(self, m, minimap, trigger=None, stop=None, s=None):
         return PLAN
+
+    def recap(self, m, story, s=None, stop=None):
+        self.story = story
+        return {k: RECAP[k] for k in ("what", "lesson", "next")}
 
     def review(self, m):
         return REVIEW
@@ -99,13 +106,13 @@ def test_an_event_interrupts_a_routine_call_and_the_order_shows_early(kb, screen
     source, asked = Screen(), []
 
     class Slow(FakeBrain):
-        def call(self, m, minimap, trigger=None, early=None, stop=None):
+        def call(self, m, minimap, trigger=None, early=None, stop=None, s=None):
             asked.append(trigger)
             if not trigger:
                 assert wait(lambda: stop() or coach.stop.is_set())  # a routine call that would take forever
                 raise Interrupted
             assert not stop()
-            early({"danger": "high", "call": "Back off now", "why": "", "team": ""})
+            early({"action": "play_safe", "danger": "high", "call": "Back off now", "why": ""})
             assert wait(lambda: coach.view()["call"]["call"] == "Back off now")  # visible while still writing
             return CALL | {"danger": "high", "call": "Back off now"}
 
@@ -126,12 +133,12 @@ def test_a_plan_makes_way_for_an_event_once(kb, screen):
     source, log = Screen(), []
 
     class Busy(FakeBrain):
-        def call(self, m, minimap, trigger=None, early=None, stop=None):
+        def call(self, m, minimap, trigger=None, early=None, stop=None, s=None):
             log.append("event" if trigger else "call")
             time.sleep(0.2)
             return super().call(m, minimap, trigger)
 
-        def strategy(self, m, minimap, trigger=None, stop=None):
+        def strategy(self, m, minimap, trigger=None, stop=None, s=None):
             log.append("plan")
             if stop and any(m.heroes):
                 assert wait(lambda: stop() or coach.stop.is_set())
@@ -167,15 +174,61 @@ def test_model_errors_are_shown_not_swallowed(kb, screen):
         coach.stop.set()
 
 
+def test_dying_shows_a_recap_until_we_are_back(kb, screen):
+    source, brain = Screen(), FakeBrain()
+    coach = Coach(CFG, kb, source, brain, Recorder(enabled=False))
+    source.frame = screen()
+    coach.start()
+    try:
+        assert wait(lambda: coach.view()["call"] and all(coach.match.heroes))
+        source.frame = screen(dead=[0, 1])
+        assert wait(lambda: (coach.view()["recap"] or {}).get("lesson") == RECAP["lesson"])
+        v = coach.view()
+        assert v["dead"] and v["call"] is None and "RESULT we lost 2, they lost 0" in brain.story
+        assert small_recap(v)[0] == ("Fight", RECAP["what"])
+        asked = brain.n
+        time.sleep(0.6)
+        assert brain.n == asked  # no orders to a dead player
+        source.frame = screen(dead=[1])
+        assert wait(lambda: not coach.view()["dead"])
+        v = coach.view()
+        assert v["recap"] is None and (v["call"] is None or v["call_age"] < 2)  # nothing old comes back
+        assert wait(lambda: brain.n > asked)  # and coaching goes on
+    finally:
+        coach.stop.set()
+
+
+def test_nothing_new_brings_back_the_job_from_the_plan(kb):
+    coach = Coach(CFG, kb, Screen(), FakeBrain(), Recorder(enabled=False))
+    coach.match.calls.append(CALL | {"at": 800})
+    coach.calls_at, coach.quiet = time.monotonic() - 1, True
+    coach.in_match, coach.match.plan = True, PLAN
+    v = coach.view()
+    assert v["call"] is None and v["history"][-1][1] == CALL["call"]
+    assert small(BASE | {"call": None})[1] == ("Now", PLAN["my_job"])
+
+
+def test_a_call_stays_long_enough_to_read_unless_there_is_danger(kb):
+    coach = Coach(CFG | {"brain": CFG["brain"] | {"min_show": 8}}, kb, Screen(), FakeBrain(), Recorder(enabled=False))
+    m, now = coach.match, time.monotonic()
+    m.calls.append(CALL)
+    coach.calls_at = now - 3
+    assert not coach.may_speak(m, now) and coach.may_speak(m, now + 6)
+    m.triggers = ["You lost 40% health in two seconds and have 30% left"]
+    assert coach.may_speak(m, now)
+
+
 def test_small_panel_keeps_two_lines_and_scrolls_the_rest():
     plan, now, danger, stale, rows = small(BASE)
-    assert (plan, now, danger, stale) == (PLAN["headline"], CALL["call"], "low", False)
-    assert rows.index("Why") < rows.index("Team") < rows.index("Your job") < rows.index("Earlier 13:49")
+    assert (plan, now, danger, stale) == (("Plan", PLAN["headline"]), ("Now", CALL["call"]), "low", False)
+    assert rows.index("Why") < rows.index("Your job") < rows.index("Avoid") < rows.index("Earlier 13:49")
     assert rows.index("13:49") < rows.index("13:20") and "11:02" not in rows  # newest first, only the last few
     assert "Earlier" not in small(BASE, 0)[4]
     assert "Wrong hero" not in rows and "Wrong hero" in small(BASE | {"exact": False})[4]
-    assert small(BASE | {"call_age": 30})[3] and small(BASE | {"call_age": 99})[1] == "Reading the game"
-    assert small(BASE | {"plan": None, "call": None})[0] == "Working out how this line-up wins"
+    assert (
+        small(BASE | {"call_age": 30})[3] and small(BASE | {"call_age": 99, "plan": None})[1][1] == "Reading the game"
+    )
+    assert small(BASE | {"plan": None, "call": None})[0][1] == "Working out the plan"
 
 
 def test_full_panel_text():

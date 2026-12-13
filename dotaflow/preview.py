@@ -9,37 +9,36 @@ from PySide6.QtWidgets import QApplication
 from .overlay import Overlay
 
 PLAN = {
-    "headline": "Fight around Chronosphere and take towers before 25 minutes",
-    "win_condition": "Group at 20 minutes around Faceless Void's Chronosphere and take towers while their carry is still weak.",
-    "enemy_wants": "Stall until Sven has Black King Bar, then take one big fight.",
-    "route": [
-        "Take mid T2 after the next won fight",
-        "Ward both Roshan entrances and force them in",
-        "Aegis, then high ground through mid",
-    ],
-    "objective": "Dire mid T2 with the next siege wave at 15:00",
-    "team_tactic": "Viper and Tidehunter walk in front, Necrophos stays behind them. Nobody shows bottom.",
-    "fight": "Let Tidehunter go first. Use Chronosphere only on Sven or two heroes.",
-    "kill_first": "Lion",
+    "win_condition": "Faceless Void catches Sven in Chronosphere after 25 minutes, so we need his items before the big fights.",
+    "focus": "farm the safe side",
+    "headline": "Farm the bottom side until Black King Bar",
+    "my_job": "Push the bottom wave, then take the camps next to it",
+    "where": "Bottom lane and our jungle: their heroes show top",
+    "avoid": "The top side while Lion and Dragon Knight are missing",
+    "fight_when": "Only near our towers with Tidehunter next to you. Leave fights on the top side.",
     "respect": "Sven",
-    "respect_why": "God's Strength kills two of you if you stand close together",
-    "my_job": "Farm the triangle until the siege wave, then join with Chronosphere ready.",
-    "map_move": "Push top first so they have to answer it.",
+    "respect_why": "He kills you in one stun if you show first",
     "next_item": "Black King Bar",
     "item_cost": 4050,
     "item_why": "Lion and Dragon Knight both stop your damage",
-    "avoid": "Using Chronosphere on one support before Roshan.",
 }
 CALL = {
-    "call": "Take mid tower now, two of them are dead",
-    "why": "5 v 3 for the next 20 seconds and your wave is already there",
-    "team": "Viper tanks, Necrophos heals, everyone hits the tower",
+    "action": "skip_fight",
+    "call": "Leave the top fight, push the bottom wave",
+    "why": "Four of them are there and you arrive in 25 seconds",
     "danger": "low",
+}
+RECAP = {
+    "facts": "We lost 3, they lost 1. 2 of us against 4 they showed. Not used: Chronosphere, Black King Bar",
+    "what": "You were two against four, with Chronosphere unused",
+    "lesson": "Wait for Tidehunter before you walk past the river",
+    "next": "Farm the camps near our base, they push top",
+    "dead": True,
 }
 BASE = {
     "status": "Live", "live": True, "clock": "14:16", "numbers": "5 v 3 alive", "call": CALL, "call_age": 3, "plan": PLAN,
     "gold": 2917, "soon": [("siege creep wave", 44), ("Tormentor spawns", 44), ("power rune", 104)], "review": None, "ms": {}, "look_ms": 0,
-    "you": "Faceless Void", "known": 10, "problem": None, "exact": True,
+    "you": "Faceless Void", "known": 10, "problem": None, "exact": True, "dead": False, "back_in": None, "recap": None, "position": "carry", "sure": True,
     "words": (("Faceless Void", "Viper", "Necrophos", "Tidehunter", "Witch Doctor"), ("Sven", "Lion", "Dragon Knight"), ("Black King Bar",)),
     "history": [("11:02", "Back off: Sven and Lion are missing"), ("11:40", "Farm the triangle until the siege wave"),
                 ("12:15", "Ward the top Roshan entrance with Witch Doctor"), ("12:58", "Push top so they have to answer it"),
@@ -63,6 +62,8 @@ def render_shot(cfg, background=None):
     states = [
         (BASE, True),
         (scrolled, True),
+        (BASE | {"call": None, "call_age": 999}, True),
+        (BASE | {"call": None, "dead": True, "back_in": 38, "recap": RECAP}, True),
         (
             BASE | {"call": CALL | {"danger": "high", "call": "Back off: three missing, no buyback"}, "call_age": 30},
             True,

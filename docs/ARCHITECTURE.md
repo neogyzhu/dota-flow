@@ -14,11 +14,25 @@ gsi.py <--Dota's own data--^ (wins where it covers a fact)
 | Thread | Does | Speed |
 |---|---|---|
 | `watch` | grabs frames, finds deaths, health, towers, minimap heroes, items; raises triggers; merges Dota's feed | up to 10 per second, capped near half a core |
-| `react` | makes a call (every 6 s, or at once on a trigger); reads HUD numbers only while GSI is silent | model slot 1 |
-| `think` | asks for the full strategy (every 75 s, after deaths and towers, or on request) | model slot 2 |
+| `react` | makes a call (on news, or every 25 s to ask if anything is worth saying); reads HUD numbers only while GSI is silent | model slot 1 |
+| `think` | explains a finished fight, then plans (every 120 s, when stage, position or ahead/behind changes, after towers, or on request) | model slot 2 |
 | Qt main | draws `coach.view()` five times a second; never waits for the model | |
 
-Triggers: a death, the player's respawn, a tower falling, or losing 30% health in two seconds.
+Triggers: a death (in laning only if near), the player's respawn, a tower falling, losing 30% health in two seconds, and `playbook.news`: a fight
+started, a rune for this position, three enemies missing, more heroes in the lane, the item is affordable, our tower is attacked.
+
+## The playbook around the model (0007)
+
+`watch` calls `playbook.assess(match)` once a second. The `Situation` holds position, stage, ahead or behind, the nearest fight, dangerous places and
+`actions`: the only moves the answer format accepts. `playbook.card` puts this position's job into the prompt. `playbook.check` reads every
+sentence before it is shown and returns reasons; `Brain.checked` sends them back once, then gives up. `RULES` lines in the log show each rejection.
+
+- `{"action": "keep"}`: nothing new. The answer is cut off, and the panel goes back to the job from the plan.
+- A call stays at least 8 s (`min_show`), unless health drops.
+- While dead no calls are made. `recap.story` is the record (order of deaths, numbers, who was missing, what was ready but unused); the model
+  explains it. `view()` drops it the moment the player is alive. After a fight we survive, it scrolls below for 25 s.
+- `learn.Grades` looks at each shown call after 60 and 150 s and logs the outcome. `./dev learn` compares kinds of calls over all recorded matches
+  and writes `sessions/lessons.json`, which goes into the prompt.
 
 ## Two sources, one Match
 
@@ -45,18 +59,19 @@ combines the two sources. Who decides what is in decision 0006. The rules that m
 
 ## How advice gets out
 
-1. The system prompt holds the rules, patch facts and both line-ups with how each hero wins and is beaten. It stays the same during a
-   match, so the model server can reuse its work.
+1. The system prompt holds the rules, patch facts and both line-ups with how each hero wins and is beaten, then the card for this position and
+   stage. The first part stays the same during a match, so the model server can reuse its work.
 2. The question holds the facts, the current plan, recent calls, what just changed and the minimap picture. Not the whole screen: that
    picture cost 1.3 s of a 6.5 s call (Mac, 4B) and the facts cover most of it.
 3. **Every answer field is explained in the prompt.** The model never sees the schema; unexplained fields came back as nonsense. A test checks this.
-4. Enemies and items are limited to real options. An answer naming a hero from another match is retried once, then dropped.
+4. Moves, goals, enemies and items are limited to real options. An answer that breaks a rule or names a hero from another match is retried
+   once with the reason, then dropped.
 5. Calls that repeat the last two are not shown. Advice dims after 25 s and disappears after 60 s.
 6. The match review may only discuss moments the app recorded (`Match.moments`). With none, there is no review.
 
 ## Keeping the delay short
 
-- The answer is streamed. Danger and order are written first and shown at once; reason and teammate follow (`CALL_DONE`).
+- The answer is streamed. Move, danger and order are written first, checked, and shown at once; the reason follows (`CALL_DONE`).
 - Instructions and line-ups come before anything that changes, and each job has its own server slot, so they are read once.
 - A death, tower or big hit interrupts a routine call, and a plan once in a row. Answers to events are never interrupted.
 - The first call goes before the first plan. They share the graphics card, so a plan running makes calls 2-3 times slower.

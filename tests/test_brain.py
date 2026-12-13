@@ -1,19 +1,20 @@
 import json
+import time
 
 import httpx
 import pytest
 from conftest import DIRE, RADIANT
 
-from dotaflow.brain import Brain, Interrupted, call_schema, plan_schema, review_schema
+from dotaflow import playbook
+from dotaflow.brain import Brain, Interrupted, call_schema, plan_schema, recap_schema, review_schema
 from dotaflow.state import Match
 
 GOOD = {
     "read": "Two enemies are dead.",
-    "action": "push",
-    "call": "Hit mid tower now",
-    "why": "They are two down",
-    "team": "Lich shields Axe",
+    "action": "farm_lane",
     "danger": "low",
+    "call": "Push the top wave, then come back",
+    "why": "They are two down",
 }
 
 
@@ -21,6 +22,8 @@ GOOD = {
 def match(kb):
     m = Match(kb)
     m.heroes, m.me_override = RADIANT + DIRE, "axe"
+    m.position_override = 3
+    m._clock = (780, time.monotonic())  # 13:00, after laning
     return m
 
 
@@ -47,7 +50,11 @@ def test_every_answer_field_is_explained_to_the_model():
     # The model never sees the schema, only the prompt. Unexplained fields come back as nonsense.
     from dotaflow import brain
 
-    for prompt, schema in ((brain.CALL_RULES, call_schema()), (brain.PLAN_RULES, plan_schema(["Lion"], ["Blink"]))):
+    for prompt, schema in (
+        (brain.CALL_RULES, call_schema(["keep"])),
+        (brain.PLAN_RULES, plan_schema(["Lion"], ["Blink"], ["farm"])),
+        (brain.RECAP_RULES, recap_schema()),
+    ):
         for field in schema["properties"]:
             assert f"- {field}:" in prompt, field
 
@@ -72,16 +79,20 @@ def test_model_gets_facts_and_both_line_ups(kb, match):
 def test_the_order_is_shown_before_the_rest_is_written(kb, match):
     answer = {
         "read": "5 v 5 and even",
-        "action": "push",
+        "action": "farm_lane",
         "danger": "high",
-        "call": 'Hit the "mid" tower',
+        "call": 'Push the "top" wave',
         "why": "x",
-        "team": "y",
     }
     early, progress = [], []
     b = fake(kb, [answer], [])
     b.call(match, blank(), None, lambda first: early.append((first, len(progress))), lambda: progress.append(1))
-    assert len(early) == 1 and early[0][0] == {"danger": "high", "call": 'Hit the "mid" tower', "why": "", "team": ""}
+    assert len(early) == 1 and early[0][0] == {
+        "action": "farm_lane",
+        "danger": "high",
+        "call": 'Push the "top" wave',
+        "why": "",
+    }
     assert early[0][1] < len(progress)  # the model was still writing
 
 
@@ -99,12 +110,62 @@ def test_a_stranger_in_the_reason_only_costs_the_reason(kb, match):
     assert out["call"] == GOOD["call"] and out["why"] == "" and len(seen) == 1
 
 
-def test_enemies_are_never_asked_to_help(kb, match):
-    def team(words):
-        return fake(kb, [GOOD | {"team": words}], []).call(match, blank())["team"]
+def test_a_call_outside_the_rules_is_sent_back_with_the_reason(kb, match):
+    seen, early = [], []
+    bad = GOOD | {"call": "Take Roshan with Luna now"}
+    out = fake(kb, [bad, GOOD], seen).call(match, blank(), None, early.append)
+    assert out["call"] == GOOD["call"] and [e["call"] for e in early] == [GOOD["call"]]  # never shown, not even early
+    assert "18 minutes" in seen[1]["messages"][-1]["content"][-1]["text"]
+    assert fake(kb, [bad, bad], []).call(match, blank()) is None  # silence beats a bad call
 
-    assert team("Sven stands in front of Luna") == ""
-    assert team("Luna hits Sven from behind") == "Luna hits Sven from behind"
+
+def test_a_reason_is_not_judged_as_an_order(kb, match):
+    seen = []
+    out = fake(kb, [GOOD | {"why": "They can gank top and take the tower"}], seen).call(match, blank())
+    assert out["why"] and len(seen) == 1
+    assert fake(kb, [GOOD | {"why": "Three missing, so top is free"}], []).call(match, blank())["why"] == ""
+
+
+def test_only_sensible_moves_can_be_chosen(kb, match):
+    seen = []
+    fake(kb, [GOOD], seen).call(match, blank())
+    allowed = seen[0]["response_format"]["json_schema"]["schema"]["properties"]["action"]["enum"]
+    assert "keep" in allowed and "roshan" not in allowed and "high_ground" not in allowed
+    assert "POSITION 3, THE OFFLANER" in seen[0]["messages"][0]["content"]
+
+
+def test_nothing_new_stops_early(kb, match):
+    assert fake(kb, [GOOD | {"action": "keep"}], []).call(match, blank()) == {"action": "keep"}
+
+
+def test_a_plan_line_that_breaks_a_rule_is_dropped_not_shown(kb, match):
+    focus = playbook.focus(playbook.assess(match, time.monotonic()))
+    plan = {
+        "win_condition": "Axe and Luna win fights after 25 minutes with items",
+        "focus": focus[0],
+        "headline": "Roshan right now with everyone",
+        "my_job": "Push top, then take the camps",
+        "where": "Top lane, their heroes show bottom",
+        "avoid": "Their jungle while Lion is missing",
+        "fight_when": "Only with Lich next to you",
+        "respect": "Sven",
+        "respect_why": "He kills you in one stun",
+        "next_item": "unknown",
+        "item_why": "Stops their damage",
+    }
+    out = fake(kb, [plan, plan], []).strategy(match, blank())
+    assert out["headline"].lower() == focus[0] and out["my_job"] == plan["my_job"]
+
+
+def test_a_recap_gets_the_record_and_is_checked(kb, match):
+    seen = []
+    good = {"what": "You were one against three", "lesson": "Wait for Luna first", "next": "Farm close to our base"}
+    bad = good | {"what": "Medusa killed you"}
+    out = fake(kb, [bad, good], seen).recap(match, ["RESULT we lost 2, they lost 0"])
+    beside = good | {"what": "You died alone near the river"}
+    fixed = good | {"what": "You were two against three"}
+    assert fake(kb, [beside, fixed], []).recap(match, ["HEROES NEAR YOU at the worst moment: 2 of us"]) == fixed
+    assert out == good and "we lost 2" in seen[0]["messages"][-1]["content"][-1]["text"]
 
 
 def test_a_call_can_be_dropped_half_way(kb, match):

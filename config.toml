@@ -13,8 +13,9 @@ url = "http://127.0.0.1:8091/v1"   # any OpenAI-compatible server works here, in
 start_server = true                # false = you run your own server at the url above
 model = "9b"                       # 9b | 4b | 2b | auto (picks by graphics memory). Smaller is faster but less smart
 read_every = 4       # seconds between reads of gold, level, clock, KDA
-call_every = 6       # seconds between live calls when nothing dramatic happens
-plan_every = 75      # seconds between full strategy updates
+call_every = 25      # seconds between checks if something new is worth saying. Events are answered at once
+min_show = 8         # seconds a call stays at least, so it can be read. Danger may replace it sooner
+plan_every = 120     # seconds between full strategy updates
 
 [overlay]
 width = 540
@@ -23,8 +24,8 @@ margin_top = 70
 margin_right = 12
 font_size = 10
 lines = 2            # scrolling lines under the two fixed ones
-scroll_seconds = 3   # how long the scrolling lines stand still before moving up one
-history = 3          # earlier calls at the end; 0 hides them
+scroll_seconds = 5   # how long the scrolling lines stand still before moving up one
+history = 2          # earlier calls at the end; 0 hides them
 
 [debug]
 everything = false   # true: also print the full facts and questions sent to the model

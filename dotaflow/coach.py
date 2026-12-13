@@ -6,6 +6,7 @@ import time
 
 import cv2
 
+from . import learn, playbook, recap
 from .brain import Interrupted
 from .config import DEBUG
 from .eyes import Eyes, HealthMeter, to1080
@@ -37,6 +38,12 @@ class Coach:
         self.calls_at = 0.0
         self.calling = False  # answering an event: a new plan waits so the graphics card is free
         self.look_ms = 0
+        self.now, self.noted_at, self.last_news = None, 0.0, {}  # the playbook's view of this moment
+        self.position = None  # chosen by the player, 1-5
+        self.quiet = False  # the model said nothing new is worth saying
+        self.recap, self.recap_until = None, 0.0  # the last fight explained; while dead it stays until we are back
+        self.recapped = 0.0  # death time of the last fight we explained
+        self.grades = learn.Grades(recorder)
 
     def start(self):
         for fn in (self.watch, self.react, self.think):
@@ -228,6 +235,8 @@ class Coach:
             if items and items != m.items:
                 step("EYES", "items: " + ", ".join(map(self.kb.item_name, items)))
             m.items = items or m.items
+        if m.ready():
+            self.note(m, time.monotonic())
         if m.triggers:
             self.wake.set()
 
@@ -240,7 +249,9 @@ class Coach:
     def finish(self):
         m, self.in_match, self.frame = self.match, False, None
         self.match, self.meter = Match(self.kb), HealthMeter()
-        self.match.me_override = self.hero
+        self.match.me_override, self.match.position_override = self.hero, self.position
+        self.now, self.recap, self.quiet, self.recapped = None, None, False, 0.0
+        self.grades.finish(m, self.fed)
         self.eyes.map_scale = None
         if m.me and (m.clock() or 0) > 300:
             self.status = "Writing your match review"
@@ -281,13 +292,87 @@ class Coach:
                 step("STATE", f"ready: you are {self.kb.name(m.me)} on {m.side}. Coaching starts")
             self.status = "Live"
             now = time.monotonic()
-            if urgent or (now - call_at >= b["call_every"] and not (m.paused and m.calls)):
+            if m.is_dead(m.me):
+                with m.lock:
+                    m.triggers = []  # nothing to decide until we are back; the recap covers it
+            elif (urgent and self.may_speak(m, now)) or (
+                now - call_at >= b["call_every"] and not (m.paused and m.calls) and self.may_speak(m, now)
+            ):
                 call_at = now
                 self.make_call(m, f)
                 if m.triggers:
                     continue  # something just happened: answer it at once
             self.wake.wait(0.25)
             self.wake.clear()
+
+    def note(self, m, now):
+        """Once a second: update the playbook's view of the match and notice what is worth talking about."""
+        if now - self.noted_at < 1:
+            return
+        self.noted_at = now
+        with m.lock:
+            before, s = self.now, playbook.assess(m, now)
+            mana, top = m.read.get("mana"), m.read.get("mana_max")
+            m.trail.append(
+                {
+                    "at": now,
+                    "health": m.health_now(),
+                    "mana": mana / top if mana is not None and top else None,
+                    "close": s.close,
+                    "missing": [h for h, _ in s.missing],
+                }
+            )
+            for kind, text in playbook.news(before, s, m):
+                if now - self.last_news.get(kind, -99) > 30:  # the same kind of news flickers when icons overlap
+                    self.last_news[kind] = now
+                    m.event(text)
+            self.now = s
+        if before is None or (before.position, before.phase, before.state) != (s.position, s.phase, s.state):
+            job = playbook.NAMES.get(s.position, "unknown")
+            step("RULES", f"position {s.position} ({job}, {s.sure:.0%} sure), stage {s.phase}, we are {s.state}")
+            if before is not None:
+                self.ask_plan(f"position {job}, stage {s.phase}, we are {s.state}")
+        self.grades.check(m, s, now)
+        if m.is_dead(m.me):
+            self.calls_at = 0.0  # what we said before dying is over
+        if m.is_dead(m.me) or recap.finished_fight(m, now):
+            self.after_fight(m, now)
+        elif self.recap and now >= self.recap_until:
+            self.recap = None
+
+    def may_speak(self, m, now):
+        """Leave the last call on screen long enough to read it, unless the player is in danger."""
+        if any("health" in t or "respawned" in t for t in m.triggers):
+            return True
+        return not m.calls or now - self.calls_at >= self.cfg["brain"].get("min_show", 8)
+
+    def after_fight(self, m, now):
+        """Record a finished fight once and hand it to the planning thread. After our death the fight may go on, so the
+        record follows it for a few seconds before the model explains it."""
+        dead, r = m.is_dead(m.me), self.recap
+        last = next((t for t, h, _ in reversed(m.fallen) if h == m.me), 0.0) if dead else recap.finished_fight(m, now)
+        if not last:
+            return
+        if last > self.recapped:
+            self.recapped = last
+            r = {
+                "what": "",
+                "lesson": "",
+                "next": "",
+                "dead": dead,
+                "match": m,
+                "left": recap.unused(m) if dead else [],
+            }
+            r["ask_at"] = now + self.cfg["brain"].get("recap_after", 4) if dead else now
+            self.recap_until = 0.0 if dead else now + 25
+        elif not r or not dead or r["what"] or now - last > 8:
+            return
+        with m.lock:
+            r["story"] = recap.story(m, now, r["left"])
+        if r is not self.recap:
+            step("RECAP", "; ".join(r["story"]))
+        # The record is on screen at once. The model's explanation follows a few seconds later.
+        r["facts"], self.recap = recap.short(r["story"]), r
 
     def read(self, m, f, now):
         width, sheet = self.eyes.hp_width(f), self.eyes.number_sheet(f)
@@ -317,7 +402,8 @@ class Coach:
         with m.lock:
             reasons, m.triggers = m.triggers[-3:], []
         f = self.frame if self.frame is not None else f
-        facts, minimap = m.facts(), self.eyes.minimap(f)
+        s = playbook.assess(m, time.monotonic())
+        facts, minimap = m.facts(s), self.eyes.minimap(f)
         self.picture("2-minimap.png", minimap)
         why = "; ".join(reasons) or f"{self.cfg['brain']['call_every']} s passed"
         step("CALL", f"asking for a call because: {why}")
@@ -328,32 +414,39 @@ class Coach:
             if not self.brain.repeats(first["call"], recent):
                 shown.append(time.monotonic() - asked)
                 m.calls.append(first | {"at": m.clock()})
-            self.calls_at = time.monotonic()
+                self.calls_at, self.quiet = time.monotonic(), False
 
         self.calling = bool(reasons) or not m.calls
         try:
             # A routine call gives way to anything that happens. An answer to an event is always finished.
-            out = self.brain.call(m, minimap, "; ".join(reasons), early, lambda: not reasons and bool(m.triggers))
+            out = self.brain.call(
+                m, minimap, "; ".join(reasons), early, lambda: m.is_dead(m.me) or (not reasons and bool(m.triggers)), s
+            )
         except Interrupted:
             step("CALL", "dropped, something more important happened")
             return
         finally:
             self.calling = False
-            if any("tower" in r or "died" in r for r in reasons):
+            if any("tower fell" in r for r in reasons):
                 self.ask_plan("; ".join(reasons))  # after the call, so they don't slow each other down
         took = f"({self.brain.ms.get('call', 0) / 1000:.1f} s)"
         if shown:
             took = f"(shown after {shown[0]:.1f} s, complete after {self.brain.ms.get('call', 0) / 1000:.1f} s)"
+        if out and out["action"] == "keep":
+            self.quiet = True
+            step("CALL", f"nothing new to say, the plan stays on screen {took}")
+            self.rec.save("call", {"facts": facts, "trigger": reasons, "answer": out, "shown": False})
+            return
         fresh = out and not self.brain.repeats(out["call"], recent)
+        if shown and (fresh or not out):
+            m.calls.pop()  # replaced by the complete answer, or taken back because it broke a rule
         if fresh:
-            if shown:
-                m.calls.pop()
             m.calls.append(out | {"at": m.clock()})
-            step("CALL", f"{out['danger'].upper()}: {out['call']} | why: {out['why']} {took}")
+            self.calls_at, self.quiet = time.monotonic(), False
+            self.grades.add(m, s, out, time.monotonic())
+            step("CALL", f"[{out['action']}] {out['danger'].upper()}: {out['call']} | why: {out['why']} {took}")
         else:
             step("CALL", (f"not shown, same as before: {out['call']}" if out else "no usable answer") + f" {took}")
-        if out:
-            self.calls_at = time.monotonic()
         self.rec.save("call", {"facts": facts, "trigger": reasons, "answer": out, "shown": bool(fresh)}, f)
 
     def picture(self, name, img):
@@ -368,11 +461,17 @@ class Coach:
         self.plan_now.set()
 
     def think(self):
-        planned_at, owner, dropped = 0.0, None, False
+        planned_at, owner, dropped = -1e9, None, False
         while not self.stop.is_set():
             m, f = self.match, self.frame
             if f is None or not self.in_match or not m.ready() or self.calling or self.status != "Live":
                 self.stop.wait(0.1)
+                continue
+            if (r := self.recap) and not r["what"] and r["match"] is m:
+                if time.monotonic() < r["ask_at"]:
+                    self.stop.wait(0.1)
+                else:
+                    self.explain(m, r)  # before any plan: the player is dead and has time to read now
                 continue
             age = time.monotonic() - planned_at
             due = (
@@ -383,14 +482,15 @@ class Coach:
             if due:
                 reason, self.plan_reason = self.plan_reason, None
                 self.plan_now.clear()
-                facts = m.facts()
+                s = playbook.assess(m, time.monotonic())
+                facts = m.facts(s)
                 why = reason or ("first plan" if owner is not m else "it is time")
                 step("PLAN", f"asking for a strategy because: {why}")
                 # They share the graphics card, so a plan makes way for an event. Only once in a row: a long fight
                 # must not leave the player without a plan.
-                give_way = None if dropped else lambda: self.calling
+                give_way = None if dropped else lambda: self.calling or bool(self.recap and not self.recap["what"])
                 try:
-                    out, dropped = self.brain.strategy(m, self.eyes.minimap(f), reason, give_way), False
+                    out, dropped = self.brain.strategy(m, self.eyes.minimap(f), reason, give_way, s), False
                 except Interrupted:
                     step("PLAN", "paused: answering what just happened first")
                     dropped, self.plan_reason = True, self.plan_reason or reason
@@ -399,13 +499,47 @@ class Coach:
                 took = f"({self.brain.ms.get('plan', 0) / 1000:.1f} s)"
                 if out:
                     m.plan = out
-                    step("PLAN", f"{out['win_condition']} | next: {out['objective']} {took}")
+                    step("PLAN", f"{out['headline']} | job: {out['my_job']} | to win: {out['win_condition']} {took}")
                 else:
                     step("PLAN", f"no usable answer {took}")
                 self.rec.save("plan", {"facts": facts, "trigger": reason, "answer": out}, f)
             self.stop.wait(0.3)
 
+    def explain(self, m, r):
+        """Ask the model what the fight shows. Dropped as soon as the player is back, or a newer fight replaced it."""
+        was_dead = r["dead"]
+
+        def stale():
+            return self.recap is not r or (was_dead and not m.is_dead(m.me))
+
+        try:
+            out = self.brain.recap(m, r["story"], None, stale)
+        except Interrupted:
+            step("RECAP", "dropped: you are back")
+            return
+        took = f"({self.brain.ms.get('recap', 0) / 1000:.1f} s)"
+        step(
+            "RECAP",
+            f"{out['what']} | next time: {out['lesson']} | now: {out['next']} {took}"
+            if out
+            else f"no usable answer {took}",
+        )
+        self.rec.save("recap", {"story": r["story"], "answer": out})
+        r |= out or {"what": r["facts"]}
+
     # ---------- for the overlay ----------
+    def set_position(self, p):
+        """Ctrl+Alt+1 to 5: the player says which position they play."""
+        self.position = self.match.position_override = p
+        step("STATE", f"you said you play position {p}, {playbook.NAMES[p]}")
+        self.ask_plan("the player corrected their position")
+
+    def soon(self, m, c):
+        if c is None:
+            return []
+        s = self.now
+        return [(n, t) for n, t in m.kb.upcoming(c, 100) if not s or playbook.relevant(n, s)][:3]
+
     def next_hero(self):
         """Ctrl+Alt+N: the player says we picked the wrong hero."""
         hero = self.match.next_hero()
@@ -421,20 +555,35 @@ class Coach:
             self.rec.save("rating", {"good": good, "call": calls[-1]["call"]})
 
     def view(self):
-        m = self.match
+        m, s = self.match, self.now
         c = m.clock()
+        dead = m.is_dead(m.me)
+        age = time.monotonic() - self.calls_at if self.calls_at else 999
+        r = self.recap
+        if r and r["dead"] and not dead:
+            r = None  # back alive: gone at once, even before the other thread notices
+        # After "nothing new" the last call stays only until it has been read, then the job from the plan takes over.
+        old = dead or (self.quiet and age > self.cfg["brain"].get("min_show", 8))
         return {
             "status": self.status,
             "live": self.in_match and m.ready(),
             "clock": mmss(c) if c is not None else "",
             "numbers": m.numbers() if m.ready() else "",
-            "call": m.calls[-1] if m.calls else None,
-            "call_age": time.monotonic() - self.calls_at if self.calls_at else 0,
+            "call": m.calls[-1] if m.calls and not old else None,
+            "call_age": age,
+            "dead": dead,
+            "back_in": m.own.respawn if dead and m.own else None,
+            "recap": {k: r[k] for k in ("facts", "what", "lesson", "next", "dead")} if r else None,
+            "position": playbook.NAMES.get(s.position, "") if s else "",
+            "sure": not s or s.sure > 0.6,
             "plan": m.plan,
             "gold": m.read.get("gold"),
-            "soon": m.kb.upcoming(c, 100)[:3] if c is not None else [],
+            "soon": self.soon(m, c),
             "review": self.review,
-            "history": [(mmss(x["at"]) if x["at"] is not None else "", x["call"]) for x in list(m.calls)[:-1]],
+            "history": [
+                (mmss(x["at"]) if x["at"] is not None else "", x["call"])
+                for x in (list(m.calls) if old else list(m.calls)[:-1])
+            ],
             "you": self.kb.name(m.me) if m.me else "",
             "known": sum(map(bool, m.heroes)),
             "problem": self.problem,

@@ -1,0 +1,133 @@
+{
+ "_comment": "What each position does in each phase. Edit freely: changes apply on the next start. Sources and reasoning: docs/PLAYBOOK.md. Numbers (timings, last hits) are measured and live in benchmarks.json.",
+ "names": {"1": "carry", "2": "mid", "3": "offlaner", "4": "soft support", "5": "hard support"},
+ "phases": {
+  "lane": "Laning stage. Everyone is in their own lane. Gold, experience and staying alive decide this stage. No team fights, no sieges, no Roshan.",
+  "early": "The map opens after laning. First tier 1 towers fall, supports and mid move around, carries farm their first big item.",
+  "mid": "Mid game. Item timings decide fights. Roshan, vision and tier 2 towers become real goals for the team that is ahead or wins a fight.",
+  "late": "Late game. One lost fight can end it. Buyback, vision, Roshan and staying together before big fights matter most."
+ },
+ "positions": {
+  "1": {
+   "lane": {
+    "job": "Last hit as many creeps as possible in your own lane and don't die. You are weak now and strongest later, so gold now is worth more than any kill.",
+    "good": "Keep the wave near our side. Trade hits only when the enemy wastes a spell or walks up for a last hit. Kill only an enemy in your own lane who is low and alone, with your support next to you. If the lane is lost or too dangerous, farm the camps next to it between waves.",
+    "never": "Never leave the lane to gank mid or the other lane. Never join a fight far away. Never dive a tower."
+   },
+   "early": {
+    "job": "Farm without pause: push the wave, then the nearest camps, then the next wave. Finish your first big item.",
+    "good": "Use lanes the enemy just left. Join only fights that are close, already going our way, or at something we can't lose. Keep a teleport ready.",
+    "never": "Never teleport to every skirmish. Never farm a far lane while several enemies are missing."
+   },
+   "mid": {
+    "job": "Farm the safe side of the map until your item timing, then use it: fight with your team and take what you win.",
+    "good": "Push the far wave before joining your team. With a new big item or Aegis, ask for a fight. Show on the map only where enemies are not.",
+    "never": "Never start a fight alone or be the first one seen. Never farm on when your item is done and the team is fighting for Roshan or our base."
+   },
+   "late": {
+    "job": "Stay alive and near your team. You win the fights, so be there, with buyback.",
+    "good": "Hit from behind your frontline. Farm only what is safe between fights. After a won fight take Roshan or barracks.",
+    "never": "Never show alone on a side lane without knowing where the enemies are. Never spend buyback gold without need."
+   }
+  },
+  "2": {
+   "lane": {
+    "job": "Win or draw the 1 v 1: last hits, levels and the runes in the river.",
+    "good": "Push the wave 15 to 20 seconds before a rune so you get there first. Water runes at 2:00 and 4:00, power runes from 6:00 every 2 minutes. After level 6 or with a strong rune, look at the side lanes: walk or teleport if a kill is likely, then come straight back. When enemy supports are missing, stay on our half.",
+    "never": "Never leave a full wave for a weak gank. Never stand past the river while their supports are missing."
+   },
+   "early": {
+    "job": "You are strong now, so set the pace: push mid, take the rune, then make a play or farm the nearest camps.",
+    "good": "Move with your soft support or offlaner. Help the lane where the enemy overextends. After a kill take the tower or the wave next to it.",
+    "never": "Never wander without a target. Never let a rune go without checking it."
+   },
+   "mid": {
+    "job": "Control the middle of the map and find kills with your team, then take what is open.",
+    "good": "Push mid first, then move under smoke or from the dark. Fight when your big spells are ready.",
+    "never": "Never fight outnumbered to save a tower that is already lost."
+   },
+   "late": {
+    "job": "Deal damage or control in the decisive fight and keep buyback.",
+    "good": "Push waves safely with range, stay with the team, catch the one enemy who shows alone.",
+    "never": "Never get caught alone before Roshan or a siege."
+   }
+  },
+  "3": {
+   "lane": {
+    "job": "Make life hard for their carry: pressure him, take what farm you can, get levels.",
+    "good": "Trade often, you are sturdier than them. When you have more heroes, more health or their support has left, go for the kill in your lane: ask for fights you are winning. Pull or cut the wave when the lane is bad. From 7 minutes hit the tower when the wave is there and nobody can answer.",
+    "never": "Never dive early without your support. Never leave your lane to farm while their carry gets free last hits."
+   },
+   "early": {
+    "job": "Pressure the map. Show in dangerous lanes so your carry can farm the safe ones, and get your initiation or aura item.",
+    "good": "Start fights when your team is close and your big spell is ready. Push the lane, then threaten the next one.",
+    "never": "Never sit in the jungle for minutes once your initiation item is done."
+   },
+   "mid": {
+    "job": "Start the fights. You go first and take the hits so your cores can hit.",
+    "good": "Look for the enemy who stands alone or too far forward. Fight with vision and at least even numbers, then take something.",
+    "never": "Never go in when your team is too far to follow."
+   },
+   "late": {
+    "job": "Hold your big spell for the right target and protect your cores.",
+    "good": "Stand in front, scout corners, force the enemy to use spells on you first.",
+    "never": "Never start a fight while your carry is dead or across the map."
+   }
+  },
+  "4": {
+   "lane": {
+    "job": "Help the offlaner win his lane, then make things happen near it.",
+    "good": "Harass their carry and support. Block or pull camps, keep vision of the river. Around 4:00 and 6:00 help mid with the rune. Take the wisdom shrine at 7:00. Rotate when an enemy is low or pushed far up, then return.",
+    "never": "Never leave the offlaner alone at level 1 to 3 for nothing. Never take last hits from your core."
+   },
+   "early": {
+    "job": "Move. Be where the next play is: with mid, with the offlaner, or stopping their play with a teleport.",
+    "good": "Carry smoke and wards. Ward the side where we want to play next, put sentries where they want to ward. Stack camps on the way at 0:53 of each minute.",
+    "never": "Never farm a lane a core could take."
+   },
+   "mid": {
+    "job": "Find the start of the next good fight: vision first, then smoke.",
+    "good": "Ward before the team moves, not after. Stay near a core. Keep your disable for the enemy who matters.",
+    "never": "Never walk alone into the dark to ward while several enemies are missing."
+   },
+   "late": {
+    "job": "Vision around Roshan and our high ground, and one good spell in the fight.",
+    "good": "Ward with the team next to you. Save the core who carries us.",
+    "never": "Never die first before an important fight."
+   }
+  },
+  "5": {
+   "lane": {
+    "job": "Protect the carry and give him a good lane.",
+    "good": "Trade hits with their offlaner so the carry can last hit. Pull the small camp near :15 or :45 when the wave is too far up. Keep the runes and the lane warded. Stack a camp at :53 when it is calm. Carry a teleport for mid or the other lane when the carry is safe.",
+    "never": "Never take the carry's last hits. Never leave him alone against two enemies."
+   },
+   "early": {
+    "job": "Keep our farming cores alive: vision on their way in, and a teleport ready.",
+    "good": "Ward the jungle entrance near the core who is farming. Stack camps for him. Join the fights your cores join.",
+    "never": "Never go warding alone in their jungle while enemies are missing."
+   },
+   "mid": {
+    "job": "Vision for the next goal and a save or disable in the fight.",
+    "good": "Place wards one or two minutes before we want Roshan or a tower. Break their wards there. Stand behind your cores.",
+    "never": "Never show yourself first."
+   },
+   "late": {
+    "job": "Keep the team's eyes open and your core alive.",
+    "good": "Hold wards for Roshan and our high ground. Use your save early.",
+    "never": "Never waste smoke, buyback or wards right before the big fight."
+   }
+  }
+ },
+ "states": {
+  "ahead": "We are ahead. Take space with vision, fight on our terms with numbers, use a won fight for Roshan, a tower or their jungle. Don't throw it away by diving or fighting one by one.",
+  "even": "The game is even. The team that farms better and only takes good fights pulls ahead.",
+  "behind": "We are behind. Don't take even 5 v 5 fights in the open. Farm what is safe, defend where their towers can't help them, catch enemies who come too far, win time for our item timings."
+ },
+ "map_rules": [
+  "Enemies who are MISSING make the map dangerous. A place is only free when the enemies are SEEN somewhere else.",
+  "If the enemies show on one side of the map, the other side is free to farm or push.",
+  "Push the wave first, then go to the jungle. Creeps that die at our tower are gold lost.",
+  "A won fight is only worth what you take in the next 30 seconds. A lost fight is over: leave, don't go back one by one."
+ ]
+}

@@ -87,28 +87,58 @@ def small(v, history=3):
     rows = []
     if v["problem"]:
         rows.append(row("Problem", f"{esc(v['problem'])}. See the terminal window."))
-    if call:
-        rows += [row(label, paint(call[k], v)) for label, k in (("Why", "why"), ("Team", "team")) if call[k]]
+    if v["recap"] and not v["recap"]["dead"]:
+        rows += recap_rows(v, v["recap"])
+    if call and call["why"]:
+        rows.append(row("Why", paint(call["why"], v)))
     if p:
-        rows.append(row("Your job", paint(p["my_job"], v)))
-        rows.append(row("Next", paint(p["objective"], v)))
-        rows.append(row("Fight", f"{paint(p['fight'], v)} Kill first: <b>{paint(p['kill_first'], v)}</b>."))
-        if p["respect"] != "none":
-            rows.append(row("Respect", f"<b>{paint(p['respect'], v)}</b>: {paint(p['respect_why'], v)}"))
-        rows.append(build_row(v))
-        rows.append(row("Avoid", paint(p["avoid"], v)))
+        rows += plan_rows(v, p, skip_job=not call)
     rows.append(soon_row(v))
     if not v["exact"]:
         rows.append(row("You", f"{esc(v['you'])}. Wrong hero? Ctrl+Alt+N"))
+    if not v["sure"]:
+        rows.append(row("You", f"{esc(v['position'])}? Set your position with Ctrl+Alt+1 to 5"))
     if history:
         rows += [row(f"Earlier {esc(at)}", paint(text, v), DIM) for at, text in reversed(v["history"][-history:])]
     return (
-        p["headline"] if p else "Working out how this line-up wins",
-        call["call"] if call else "Reading the game",
+        ("Plan", p["headline"] if p else "Working out the plan"),
+        ("Now", call["call"] if call else p["my_job"] if p else "Reading the game"),
         call["danger"] if call else "low",
-        not call or v["call_age"] >= STALE,
+        bool(call) and v["call_age"] >= STALE,
         "".join(rows).replace(GAP, "margin:0"),
     )
+
+
+def small_recap(v):
+    """While dead the fight recap takes the whole small panel. Same shape as `small`."""
+    r = v["recap"]
+    back = f"Back in {clock_text(v['back_in'])}" if v["back_in"] else "You are dead"
+    rows = [row("When back", paint(r["next"], v))] if r["next"] else []
+    rows += [row("Record", paint(r["facts"], v)), row("", back, DIM)]
+    if v["plan"]:
+        rows.append(build_row(v))
+    return (
+        ("Fight", r["what"] or r["facts"]),
+        ("Next time", r["lesson"] or "Looking at what happened"),
+        "low",
+        False,
+        "".join(rows).replace(GAP, "margin:0"),
+    )
+
+
+def recap_rows(v, r):
+    out = [row("Last fight", paint(r["what"] or r["facts"], v))]
+    return out + ([row("Next time", paint(r["lesson"], v))] if r["lesson"] else [])
+
+
+def plan_rows(v, p, skip_job=False):
+    """The plan below the headline. Lines a rule took out are empty and left out."""
+    fields = [("Your job", "my_job"), ("Where", "where"), ("Avoid", "avoid"), ("Fight when", "fight_when")]
+    out = [row(label, paint(p[k], v)) for label, k in fields if p[k] and not (skip_job and k == "my_job")]
+    out.append(build_row(v))
+    if p["respect"] != "none" and p["respect_why"]:
+        out.append(row("Respect", f"<b>{paint(p['respect'], v)}</b>: {paint(p['respect_why'], v)}"))
+    return out
 
 
 def render(v, size, history=6):
@@ -127,6 +157,9 @@ def render(v, size, history=6):
         trouble = row("Problem", f"{esc(v['problem'])}. See the terminal window.") if v["problem"] else ""
         return f'<p style="color:{SOFT};margin:0">Dota Flow · {esc(v["status"])}</p>{trouble}'
 
+    if v["recap"]:
+        r = v["recap"]
+        out += recap_rows(v, r) + ([row("When back", paint(r["next"], v))] if r["next"] else [])
     call, age = v["call"], v["call_age"]
     if call and age < GONE:
         word = DANGER[call["danger"]][1]
@@ -138,35 +171,24 @@ def render(v, size, history=6):
             f'<p style="margin:0;font-size:{size + 5}pt;color:{ink}"><b>{paint(call["call"], v)}</b></p>'
             f'<p style="margin:2px 0 8px 0;color:{SOFT if age < STALE else DIM}">{paint(call["why"], v)}</p>'
         )
-        out.append(row("Team", paint(call["team"], v)) if call["team"] else "")
     else:
         out.append(f'<p style="margin:0 0 6px 0;color:{DIM}">{head} · reading the game</p>')
 
     p = v["plan"]
     if p:
-        steps = "".join(
-            f'<p style="margin:0 0 2px 10px;color:{SOFT}">{i}. {paint(s, v)}</p>' for i, s in enumerate(p["route"], 1)
-        )
-        out.append(row("How we win", f"<b>{paint(p['win_condition'], v)}</b>", INK) + steps)
-        out.append(row("They want", paint(p["enemy_wants"], v)))
-        out.append(row("Next objective", f"<b>{paint(p['objective'], v)}</b>", INK))
-        out.append(row("As a team", paint(p["team_tactic"], v)))
-        out.append(row("Fight", f"{paint(p['fight'], v)} Kill first: <b>{paint(p['kill_first'], v)}</b>."))
-        if p["respect"] != "none":
-            out.append(row("Respect", f"<b>{paint(p['respect'], v)}</b>: {paint(p['respect_why'], v)}"))
-        out.append(row("Your job", paint(p["my_job"], v)))
-        out.append(row("On the map", paint(p["map_move"], v)))
-        out.append(build_row(v))
-        out.append(row("Avoid", paint(p["avoid"], v)))
+        out.append(row("Plan", f"<b>{paint(p['headline'], v)}</b>", INK))
+        out += plan_rows(v, p)
+        out.append(row("How we win", paint(p["win_condition"], v)) if p["win_condition"] else "")
     else:
-        out.append(row("Plan", "working out how this line-up wins"))
+        out.append(row("Plan", "working out the plan"))
     out.append(soon_row(v))
     if history and v["history"]:
         out.append(f'<p style="margin:6px 0 2px 0;color:{DIM}">Earlier calls</p>')
         for at, text in reversed(v["history"][-history:]):
             out.append(f'<p style="margin:0 0 1px 0;color:{DIM}">{esc(at)}&nbsp; {paint(text, v)}</p>')
     known = "from Dota" if v["exact"] else "wrong hero? Ctrl+Alt+N"
-    out.append(f'<p style="margin:6px 0 0 0;color:{DIM}">You: {esc(v["you"])} · {known}</p>')
+    role = f", {v['position']}" if v["position"] else ""
+    out.append(f'<p style="margin:6px 0 0 0;color:{DIM}">You: {esc(v["you"])}{role} · {known}</p>')
     return "".join(out)
 
 
@@ -315,16 +337,17 @@ class Overlay(QWidget):
                 self.label.setGeometry(PAD, 10, self.inner, height)
                 self.setFixedHeight(height + 20)
             return
-        content = small(v, self.cfg.get("history", 3))
+        dead = v["recap"] and v["recap"]["dead"]
+        content = small_recap(v) if dead else small(v, self.cfg.get("history", 3))
         if content == self.shown:
             return
         self.shown = content
-        plan, now, danger, stale, rows = content
-        cut = self.one_line(v, self.plan_line, "Plan", plan, self.size_pt + 1, INK)
-        extra = row("Plan", paint(plan, v)) if cut else ""
+        (plan_name, plan), (now_name, now), danger, stale, rows = content
+        cut = self.one_line(v, self.plan_line, plan_name, plan, self.size_pt + 1, INK)
+        extra = row(plan_name, paint(plan, v)) if cut else ""
         word = DANGER[danger][1] if not stale else ""
-        if self.one_line(v, self.now_line, "Now", now, self.size_pt + 4, DIM if stale else INK, word):
-            extra += row("Now", paint(now, v))
+        if self.one_line(v, self.now_line, now_name, now, self.size_pt + 4, DIM if stale else INK, word):
+            extra += row(now_name, paint(now, v))
         y = 8
         for w, size in ((self.plan_line, self.size_pt + 1), (self.now_line, self.size_pt + 4)):
             height = QFontMetrics(self.font_at(size, True)).height()
@@ -387,11 +410,14 @@ class Overlay(QWidget):
             self.coach.rate(name == "good")
         elif name == "hero":
             self.coach.next_hero()
+        elif name.isdigit():
+            self.coach.set_position(int(name))
         elif name == "quit":
             QGuiApplication.quit()
 
 
 HOTKEYS = {"H": "hide", "C": "compact", "P": "plan", "N": "hero", "G": "good", "B": "bad", "Q": "quit"}
+HOTKEYS |= {str(p): str(p) for p in range(1, 6)}  # the position you play
 
 
 def listen_hotkeys(emit):

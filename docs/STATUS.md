@@ -2,7 +2,7 @@
 
 Updated 2026-12-12. Patch 7.42a.
 
-## Phase: v1 runs on the owner's Windows PC. Screen and Dota's data feed (GSI) work together on the Mac; next is proving it on Windows
+## Phase: the owner has reviewed a match with the coach on Windows. Its advice was poor for a carry; the playbook (0007) answers that. Next: the owner tries it again
 
 ## Works (tested on the Mac with the real model)
 
@@ -18,7 +18,16 @@ Updated 2026-12-12. Patch 7.42a.
 - The plan's `headline` field: first prompt gave bland lines on 4B and 9B, the second one names heroes on all 5 frames (4B only checked).
 - Delay on the Mac (M5), average of 5 frames, nothing else running: the order is visible after **2.5 s with 4B, 5.0 s with 9B**. Before:
   about 6.5 s and 9-10 s. While a plan is being written it can be 8 s (4B) or more (9B). Reading accuracy did not change.
-- `./dev check`: 92 tests.
+- **Playbook (0007)**: position, stage, ahead or behind, fights and danger areas; only fitting moves can be chosen; every sentence is checked.
+  On 12 situations, two answers each, 9B on the Mac: the old version broke a rule in 17 of 24 calls and 21 of 24 plans (towers at 2:30,
+  Roshan at 5:40). Now 23 of 24 calls fit the situation, 21 were allowed at the first try, none broke a rule when shown. Plans: 18 of 24 at the first try.
+  The rules and the situations were written by the same agent, so this shows the review's mistakes are gone, not that the advice is strong.
+  A few rules were corrected after that run (reasons are no longer judged as orders; nothing is called safe when the minimap can't be read).
+- Order visible after about 4.3 s in a running match (9B, Mac), 5.0 s before. A rejected answer takes about twice as long.
+- Fight recap while dead, gone at respawn. Seen in a full run with the real model and made-up Dota data: the record shows within a second, the
+  explanation after 13-18 s on the Mac (it waits 4 s for the fight to end). Early deaths are often shorter than that, so then only the record is seen.
+- `./dev learn`: grades calls and finds lessons. Tested with made-up outcomes only; there are no recorded matches yet.
+- `./dev check`: 126 tests.
 
 ## Not tested: be honest about these
 
@@ -28,13 +37,16 @@ Updated 2026-12-12. Patch 7.42a.
 - **Replays and spectating**: spectator data is documented, but we don't know that Dota sends it for replays. That HUD also differs from a player's HUD and we have no picture of it.
 - **A whole current-patch match.** We have no such frame with ten heroes. The labelled frames use an older HUD.
 - Triggers on real video: deaths, towers falling and health drops are only tested with made-up frames.
-- Advice quality has only been read by the agent, not by a strong Dota player.
+- Advice quality has only been read by the agent, not by a strong Dota player. The same goes for the playbook text and for `fits` in the situations.
+- Position detection is only tested on made-up line-ups and one still frame. Ctrl+Alt+1 to 5 is untested on Windows.
 
 ## Known weak points
 
 - 4B (8-12 GB cards) still makes bad calls, such as "stand still" or a plan that ignores danger. 9B (16 GB and up) is clearly better but also slips:
   it once had Witch Doctor stunning with Death Ward.
-- Facts don't include enemy items or levels, teammates' roles, or Roshan's state.
+- Facts don't include enemy items or levels, or Roshan's state. Jungle camps, stacks and ward spots aren't known, so ward advice stays general.
+- Reasons are weaker than orders: the model sometimes gives a wrong reason for a right call. Plan lines are checked by rules, not for truth.
+- A rejected answer costs a second question. Watch the RULES lines: many in a row mean a rule is too strict.
 - Heroes with special portraits (arcanas, personas) may not be recognised. The player can pick their own
   hero (`--hero`, Ctrl+Alt+N); unrecognised teammates and enemies still can't be set by hand.
 - Speed on the owner's RTX 4070 is unknown. The CALL lines in the log show it ("shown after ... s").
@@ -43,6 +55,7 @@ Updated 2026-12-12. Patch 7.42a.
 
 ## Next up
 
+-1. Owner plays or replays a match as carry again. Every silly call goes into `data/scenarios.json` first, then gets fixed.
 0. Owner pulls, adds `-gamestateintegration`, restarts Dota and starts the coach. The `GSI` lines show if Dota sends data, also in a replay.
    Ask for `dotaflow.log` and `debug\4-dota-data.json`.
 1. Find out why the owner's PC got stuck. One cause is found and fixed: a special portrait (arcana) on the
@@ -64,6 +77,7 @@ Updated 2026-12-12. Patch 7.42a.
 
 ## Log
 
+- 2026-12-12: playbook around the model, fight recap, grading of calls, event-driven calls (25 s instead of 6 s), slower panel, situations in the evaluation.
 - 2026-12-12: calls shown while still being written, events interrupt routine work, whole-screen picture dropped from calls, 9B default.
 - 2026-12-12: GSI next to the screen (0006), four-line scrolling panel, colours, lighter background.
 - 2026-12-12: terminal log, debug pictures, bigger window with history, hero can be set by hand, one reading of the hero name is

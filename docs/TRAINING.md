@@ -10,6 +10,29 @@ We don't build a model. We take Qwen3.5, which already understands pictures and 
 Train **judgement**, not seeing: the app already measures heroes, deaths, towers and numbers almost perfectly. And don't train patch
 facts: they change every few weeks and belong in `dotaflow/data/`, where an update is free.
 
+## Learning from thousands of games
+
+The owner's idea: watch, advise, see what happened, review, improve, over thousands of games. It splits into two loops, because a replay
+has one limit: **it can't react to advice.** It shows what happened after the move the player made, never after the move we suggested.
+
+**Loop 1: your own matches. Works now.** Every shown call is graded 60 and 150 seconds later (followed? died? last hits, kills, towers), every fight and the match
+result are logged. `start.bat learn` compares kinds of calls per position and stage. A difference that is too big to be luck, with at least 30
+calls of each side, becomes a line in the coach's instructions. Cost: $0. Limit: about 60 calls a match, so 10-20 matches before the first lesson.
+It finds bad habits of the coach; it can't teach brilliance.
+
+**Loop 2: thousands of replays. Not built yet.** Nobody watches them live: a replay file holds every position, item and kill, and a program reads it in seconds to minutes.
+1. Download 2,000-3,000 recent matches by very strong players, and read them on your PC or Mac overnight.
+2. Cut each into moments and write them in the coach's own fact format, **hiding everything that player could not see**.
+3. The coach answers each moment. Compare: what did the strong player do, and did the win chance rise or fall in the next 2 minutes?
+4. Good answers and bad answers become pairs. Training on pairs ("this, not that") is called DPO. It is the affordable form of reinforcement
+   learning: real trial and error would need bots playing Dota millions of times, as OpenAI Five did, which is out of reach.
+5. New version against old on matches neither has seen, judged blind. Ship only if it wins, then repeat.
+
+Step 3 has a trap: strong players also win with bad moves. So compare groups of hundreds of similar moments, never single ones.
+What is already learned from replays, without training: the timings, farm, positions and win chance in `data/benchmarks.json`, from 1,714 professional matches.
+
+**Order.** Loop 1 and the situations in `data/scenarios.json` first. Then the replay reader (a few days of work, $0). Then train with the table below.
+
 ## Why not commentary
 
 Casters describe what happened; a coach says what to do next. Broadcast audio is also copyrighted, which matters for a product we sell.

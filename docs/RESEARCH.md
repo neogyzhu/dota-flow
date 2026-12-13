@@ -48,6 +48,12 @@ None of the three overlays says whether its model runs locally. LaneMind and Big
   revenue/funding/budget, and embedding in an end-user app is allowed. Not a model, not a training tool.
 - Steam survey: 8 GB is the most common VRAM size (about a third); 24 GB is under 2%.
 
+## How to keep a model inside rules (2026-12-12)
+
+- Best practice is three layers: offer only legal actions (action masking), state the rules in the prompt, then check the answer with code and
+  retry with the exact error. We do all three, see 0007.
+- Playbook sources and measured timings: `docs/PLAYBOOK.md`. OpenDota's explorer (free, no key) allows a few queries a minute.
+
 ## Game AI papers
 
 - [MOBA-VL](https://arxiv.org/abs/2609.38428): Qwen3.5-9B tuned on 860 pro matches (460 h) for live commentary. 1 frame per
