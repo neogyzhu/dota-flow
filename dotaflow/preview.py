@@ -38,7 +38,7 @@ RECAP = {
 BASE = {
     "status": "Live", "live": True, "clock": "14:16", "numbers": "5 v 3 alive", "call": CALL, "call_age": 3, "plan": PLAN,
     "gold": 2917, "soon": [("siege creep wave", 44), ("Tormentor spawns", 44), ("power rune", 104)], "review": None, "ms": {}, "look_ms": 0,
-    "you": "Faceless Void", "known": 10, "problem": None, "exact": True, "dead": False, "back_in": None, "recap": None, "position": "carry", "sure": True,
+    "you": "Faceless Void", "known": 10, "problem": None, "exact": True, "new_hero": False, "dead": False, "back_in": None, "recap": None, "position": "carry", "sure": True,
     "words": (("Faceless Void", "Viper", "Necrophos", "Tidehunter", "Witch Doctor"), ("Sven", "Lion", "Dragon Knight"), ("Black King Bar",)),
     "history": [("11:02", "Back off: Sven and Lion are missing"), ("11:40", "Farm the triangle until the siege wave"),
                 ("12:15", "Ward the top Roshan entrance with Witch Doctor"), ("12:58", "Push top so they have to answer it"),
@@ -62,6 +62,7 @@ def render_shot(cfg, background=None):
     states = [
         (BASE, True),
         (scrolled, True),
+        (BASE | {"exact": False, "new_hero": True}, True),
         (BASE | {"call": None, "call_age": 999}, True),
         (BASE | {"call": None, "dead": True, "back_in": 38, "recap": RECAP}, True),
         (

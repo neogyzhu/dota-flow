@@ -87,6 +87,8 @@ def small(v, history=3):
     rows = []
     if v["problem"]:
         rows.append(row("Problem", f"{esc(v['problem'])}. See the terminal window."))
+    if v["new_hero"] and not v["exact"]:  # once is enough: after that it only takes room from the advice
+        rows.append(row("You", f"{paint(v['you'], v)}. Wrong? Click your hero, then Ctrl+Alt+N"))
     if v["recap"] and not v["recap"]["dead"]:
         rows += recap_rows(v, v["recap"])
     if call and call["why"]:
@@ -94,8 +96,6 @@ def small(v, history=3):
     if p:
         rows += plan_rows(v, p, skip_job=not call)
     rows.append(soon_row(v))
-    if not v["exact"]:
-        rows.append(row("You", f"{esc(v['you'])}. Wrong hero? Ctrl+Alt+N"))
     if not v["sure"]:
         rows.append(row("You", f"{esc(v['position'])}? Set your position with Ctrl+Alt+1 to 5"))
     if history:
@@ -186,7 +186,7 @@ def render(v, size, history=6):
         out.append(f'<p style="margin:6px 0 2px 0;color:{DIM}">Earlier calls</p>')
         for at, text in reversed(v["history"][-history:]):
             out.append(f'<p style="margin:0 0 1px 0;color:{DIM}">{esc(at)}&nbsp; {paint(text, v)}</p>')
-    known = "from Dota" if v["exact"] else "wrong hero? Ctrl+Alt+N"
+    known = "from Dota" if v["exact"] else "wrong? Click your hero, then Ctrl+Alt+N"
     role = f", {v['position']}" if v["position"] else ""
     out.append(f'<p style="margin:6px 0 0 0;color:{DIM}">You: {esc(v["you"])}{role} · {known}</p>')
     return "".join(out)

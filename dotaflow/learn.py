@@ -54,12 +54,21 @@ class Grades:
     def add(self, m, s, call, now):
         at = s.fight.at if s.fight else None
         self.open.append(
-            {"m": m, "at": now, "call": call, "s": s, "then": photo(m, s, now), "fight": at, "looks": list(LOOKS)}
+            {
+                "m": m,
+                "me": m.me,
+                "at": now,
+                "call": call,
+                "s": s,
+                "then": photo(m, s, now),
+                "fight": at,
+                "looks": list(LOOKS),
+            }
         )
 
     def check(self, m, s, now):
         for g in list(self.open):
-            if g["m"] is not m:
+            if g["m"] is not m or g["me"] != m.me:  # another match, or the player corrected their hero
                 self.open.remove(g)
             elif now - g["at"] >= g["looks"][0]:
                 self.save(g, photo(m, s, now), g["looks"].pop(0))

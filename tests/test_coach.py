@@ -102,6 +102,42 @@ def test_stuck_coach_explains_itself_and_can_be_unstuck(kb, screen):
         coach.stop.set()
 
 
+def test_the_hero_is_named_once_not_after_every_reading(kb, screen, monkeypatch):
+    said, source = [], Screen()
+    monkeypatch.setattr("dotaflow.coach.step", lambda src, text, detail=False, **_: said.append((src, text, detail)))
+    coach = Coach(CFG, kb, source, FakeBrain(), Recorder(enabled=False))
+    source.frame = screen()
+    coach.start()
+    try:
+        assert wait(lambda: sum(src == "READ" for src, *_ in said) >= 5)
+        assert sum(src == "READ" and not detail for src, _, detail in said) == 1
+    finally:
+        coach.stop.set()
+
+
+def test_advice_for_the_wrong_hero_is_dropped_after_a_correction(kb, screen):
+    source, planned = Screen(), []
+
+    class Slow(FakeBrain):
+        def strategy(self, m, minimap, trigger=None, stop=None, s=None):
+            me = m.me
+            planned.append(me)
+            if len(planned) == 1:
+                coach.next_hero()
+                assert stop()
+            return PLAN | {"headline": f"Plan for {me}"}  # finished just before it could be stopped
+
+    coach = Coach(CFG, kb, source, Slow(), Recorder(enabled=False))
+    source.frame = screen()
+    coach.start()
+    try:
+        assert wait(lambda: coach.match.plan)
+        assert len(planned) == 2 and planned[0] != planned[1] == coach.match.me
+        assert coach.match.plan["headline"] == f"Plan for {planned[1]}" and coach.view()["new_hero"]
+    finally:
+        coach.stop.set()
+
+
 def test_an_event_interrupts_a_routine_call_and_the_order_shows_early(kb, screen):
     source, asked = Screen(), []
 
@@ -140,9 +176,11 @@ def test_a_plan_makes_way_for_an_event_once(kb, screen):
 
         def strategy(self, m, minimap, trigger=None, stop=None, s=None):
             log.append("plan")
-            if stop and any(m.heroes):
+            if log.count("plan") == 1:
                 assert wait(lambda: stop() or coach.stop.is_set())
                 raise Interrupted
+            coach.calling = True  # another event: this time the plan is finished first
+            assert not stop()
             return PLAN
 
     coach = Coach(CFG, kb, source, Busy(), Recorder(enabled=False))
@@ -224,7 +262,9 @@ def test_small_panel_keeps_two_lines_and_scrolls_the_rest():
     assert rows.index("Why") < rows.index("Your job") < rows.index("Avoid") < rows.index("Earlier 13:49")
     assert rows.index("13:49") < rows.index("13:20") and "11:02" not in rows  # newest first, only the last few
     assert "Earlier" not in small(BASE, 0)[4]
-    assert "Wrong hero" not in rows and "Wrong hero" in small(BASE | {"exact": False})[4]
+    asks = "Click your hero"
+    assert asks in small(BASE | {"exact": False, "new_hero": True})[4]
+    assert asks not in small(BASE | {"exact": False})[4] and asks not in small(BASE | {"new_hero": True})[4]
     assert (
         small(BASE | {"call_age": 30})[3] and small(BASE | {"call_age": 99, "plan": None})[1][1] == "Reading the game"
     )

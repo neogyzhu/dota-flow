@@ -27,7 +27,9 @@ Updated 2026-12-12. Patch 7.42a.
 - Fight recap while dead, gone at respawn. Seen in a full run with the real model and made-up Dota data: the record shows within a second, the
   explanation after 13-18 s on the Mac (it waits 4 s for the fight to end). Early deaths are often shorter than that, so then only the record is seen.
 - `./dev learn`: grades calls and finds lessons. Tested with made-up outcomes only; there are no recorded matches yet.
-- `./dev check`: 126 tests.
+- Hero: named for 45 seconds on the panel and once in the terminal, not after every reading. Ctrl+Alt+N takes the hero selected in Dota (also one
+  without a recognised portrait), or steps on when pressed again. Answers still being written for the old hero are dropped. Tested with fakes only.
+- `./dev check`: 130 tests.
 
 ## Not tested: be honest about these
 
@@ -77,6 +79,7 @@ Updated 2026-12-12. Patch 7.42a.
 
 ## Log
 
+- 2026-12-12: the owner saw "you are: Troll Warlord" without end and a wrong hero. It means Dota sent no data for the own hero, so the screen was read.
 - 2026-12-12: playbook around the model, fight recap, grading of calls, event-driven calls (25 s instead of 6 s), slower panel, situations in the evaluation.
 - 2026-12-12: calls shown while still being written, events interrupt routine work, whole-screen picture dropped from calls, 9B default.
 - 2026-12-12: GSI next to the screen (0006), four-line scrolling panel, colours, lighter background.

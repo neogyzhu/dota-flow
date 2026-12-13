@@ -25,7 +25,7 @@ blue is times and objectives. A yellow CAREFUL or red DANGER label means you are
 
 | Ctrl+Alt+ | |
 |---|---|
-| N | wrong or missing hero: step to the next one |
+| N | wrong or missing hero: click the right hero in Dota first, then press this. Press again to step to the next one |
 | 1 to 5 | your position, if the coach has it wrong (1 carry, 2 mid, 3 offlane, 4 and 5 support) |
 | H | hide or show |
 | C | small panel or everything at once |
@@ -48,7 +48,7 @@ the model was asked and its answer.
 |---|---|
 | GSI | what Dota itself sends. "nothing from Dota yet" means step 4 above is missing |
 | EYES | what was found in the screenshots, summed up every 10 seconds |
-| READ | the hero name and numbers the model read. Only used while Dota sends nothing |
+| READ | the hero name the model read, printed when it changes. Every reading is in `dotaflow.log`. Only used while Dota sends nothing |
 | WAIT | what is missing before coaching can start |
 | STATE | something happened: a death, a tower, a big hit, the match is ready |
 | RULES | your position and stage, and answers that were sent back, with the reason |
@@ -59,7 +59,8 @@ the model was asked and its answer.
 The folder `debug` holds the latest pictures the model was given, and the newest data from Dota without names or ids. If the hero name isn't readable in
 `debug\1-numbers-and-hero-name.png`, the model can't read it either.
 
-- Tell it your hero: `start.bat run --hero "Crystal Maiden"`, or Ctrl+Alt+N during the match. Your position: `--position 1`.
+- Wrong hero: click the right one in Dota so its name shows at the bottom, wait about 5 seconds, then press Ctrl+Alt+N. The choice holds for that match.
+  Or say it at the start: `start.bat run --hero "Crystal Maiden"`. Your position: `--position 1`.
 - See full questions and answers live: `start.bat run --everything`.
 - Check a screenshot: `start.bat calibrate shot.png`.
 

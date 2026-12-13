@@ -260,13 +260,13 @@ def test_spectating_follows_one_player(kb):
     assert m.me == "luna" and m.heroes == RADIANT + DIRE and m.ready()
     m.set_feed(gsi.parse(spectated("sven")))
     assert m.me == "luna"  # clicking around doesn't change who is coached
-    chosen = m.next_hero()
-    m.set_feed(gsi.parse(spectated("sven")))
-    assert m.me == chosen == "lich"
+    assert m.next_hero() == "sven"  # the hero selected in the replay is the one the player means
+    m.set_feed(gsi.parse(spectated("luna")))
+    assert m.me == "sven"
     d = spectated()
     d["hero"]["team3"]["player6"]["alive"] = False
     m.set_feed(gsi.parse(d))
-    assert m.is_dead("lion") and "5 v 4" in m.numbers()
+    assert m.is_dead("lion") and "4 v 5" in m.numbers()  # Sven and Lion are on the same team
 
 
 # ---------- the listener ----------

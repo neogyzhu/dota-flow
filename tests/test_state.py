@@ -117,6 +117,23 @@ def test_player_can_step_to_the_right_hero(m):
     assert m.me == RADIANT[2]  # the player's choice beats what we read
 
 
+def test_click_the_right_hero_then_correct_us_once(m):
+    m.me_override = None
+    m.set_read({"hero": "lion"}, 1.0)
+    assert m.me == "lion"
+    m.set_read({"hero": "sven"}, 2.0)  # clicked the right hero; the first name still has as many votes
+    m.me_votes["lion"] += 5
+    assert m.me == "lion" and m.next_hero() == "sven"
+    assert m.next_hero() != "sven"  # pressed again without clicking anything else: that one was wrong too
+
+
+def test_a_hero_without_a_portrait_can_still_be_chosen(m):
+    m.me_override, m.heroes = None, [None, *m.heroes[1:]]
+    m.set_read({"hero": "troll_warlord"}, 1.0)
+    m.me_override = RADIANT[1]
+    assert m.next_hero() == "troll_warlord"
+
+
 def test_teleport_cooldown_is_not_a_count(m):
     m.set_read({"tp": 40}, 1.0)
     assert "tp" not in m.read

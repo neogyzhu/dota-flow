@@ -40,6 +40,8 @@ class Coach:
         self.look_ms = 0
         self.now, self.noted_at, self.last_news = None, 0.0, {}  # the playbook's view of this moment
         self.position = None  # chosen by the player, 1-5
+        self.hero_told, self.hero_at = None, 0.0  # the hero we named last, and since when
+        self.hero_logged = None
         self.quiet = False  # the model said nothing new is worth saying
         self.recap, self.recap_until = None, 0.0  # the last fight explained; while dead it stays until we are back
         self.recapped = 0.0  # death time of the last fight we explained
@@ -251,6 +253,7 @@ class Coach:
         self.match, self.meter = Match(self.kb), HealthMeter()
         self.match.me_override, self.match.position_override = self.hero, self.position
         self.now, self.recap, self.quiet, self.recapped = None, None, False, 0.0
+        self.hero_told = self.hero_logged = None
         self.grades.finish(m, self.fed)
         self.eyes.map_scale = None
         if m.me and (m.clock() or 0) > 300:
@@ -310,6 +313,8 @@ class Coach:
         if now - self.noted_at < 1:
             return
         self.noted_at = now
+        if m.me != self.hero_told:
+            self.hero_told, self.hero_at = m.me, now
         with m.lock:
             before, s = self.now, playbook.assess(m, now)
             mana, top = m.read.get("mana"), m.read.get("mana_max")
@@ -395,14 +400,17 @@ class Coach:
         keys = ("clock", "level", "gold", "last_hits", "hp", "hp_max", "mana", "mana_max", "tp")
         numbers = ", ".join(f"{k} {r.get(k)}" for k in keys)
         chosen = self.kb.name(m.me) if m.me else "undecided"
-        step("READ", f"{who}; you are: {chosen} | {numbers} ({self.brain.ms.get('read', 0) / 1000:.1f} s)")
+        # This runs every few seconds. The terminal only hears about a different hero; dotaflow.log keeps every line.
+        line = f"{who}; you are: {chosen} | {numbers} ({self.brain.ms.get('read', 0) / 1000:.1f} s)"
+        step("READ", line, detail=chosen == self.hero_logged)
+        self.hero_logged = chosen
         self.rec.save("read", {"answer": r})
 
     def make_call(self, m, f):
         with m.lock:
             reasons, m.triggers = m.triggers[-3:], []
         f = self.frame if self.frame is not None else f
-        s = playbook.assess(m, time.monotonic())
+        s, me = playbook.assess(m, time.monotonic()), m.me
         facts, minimap = m.facts(s), self.eyes.minimap(f)
         self.picture("2-minimap.png", minimap)
         why = "; ".join(reasons) or f"{self.cfg['brain']['call_every']} s passed"
@@ -411,17 +419,20 @@ class Coach:
 
         def early(first):
             """The order is written: show it now, the reason follows."""
-            if not self.brain.repeats(first["call"], recent):
+            if m.me == me and not self.brain.repeats(first["call"], recent):
                 shown.append(time.monotonic() - asked)
                 m.calls.append(first | {"at": m.clock()})
                 self.calls_at, self.quiet = time.monotonic(), False
 
+        def drop():
+            """A routine call gives way to anything that happens. An answer to an event is always finished."""
+            return m.me != me or m.is_dead(me) or (not reasons and bool(m.triggers))
+
         self.calling = bool(reasons) or not m.calls
         try:
-            # A routine call gives way to anything that happens. An answer to an event is always finished.
-            out = self.brain.call(
-                m, minimap, "; ".join(reasons), early, lambda: m.is_dead(m.me) or (not reasons and bool(m.triggers)), s
-            )
+            out = self.brain.call(m, minimap, "; ".join(reasons), early, drop, s)
+            if m.me != me:
+                raise Interrupted
         except Interrupted:
             step("CALL", "dropped, something more important happened")
             return
@@ -473,9 +484,9 @@ class Coach:
                 else:
                     self.explain(m, r)  # before any plan: the player is dead and has time to read now
                 continue
-            age = time.monotonic() - planned_at
+            age, who = time.monotonic() - planned_at, (m, m.me)
             due = (
-                owner is not m
+                owner != who  # a new match, or the player corrected their hero
                 or (age >= self.cfg["brain"]["plan_every"] and not m.paused)
                 or (self.plan_now.is_set() and age > 20)
             )
@@ -484,18 +495,24 @@ class Coach:
                 self.plan_now.clear()
                 s = playbook.assess(m, time.monotonic())
                 facts = m.facts(s)
-                why = reason or ("first plan" if owner is not m else "it is time")
+                why = reason or ("first plan" if owner != who else "it is time")
                 step("PLAN", f"asking for a strategy because: {why}")
+
                 # They share the graphics card, so a plan makes way for an event. Only once in a row: a long fight
                 # must not leave the player without a plan.
-                give_way = None if dropped else lambda: self.calling or bool(self.recap and not self.recap["what"])
+                def give_way(once=not dropped, me=who[1], m=m):
+                    return m.me != me or (once and (self.calling or bool(self.recap and not self.recap["what"])))
+
                 try:
                     out, dropped = self.brain.strategy(m, self.eyes.minimap(f), reason, give_way, s), False
+                    if m.me != who[1]:
+                        raise Interrupted
                 except Interrupted:
-                    step("PLAN", "paused: answering what just happened first")
+                    changed = m.me != who[1]
+                    step("PLAN", "dropped: other hero" if changed else "paused: answering what just happened first")
                     dropped, self.plan_reason = True, self.plan_reason or reason
                     continue
-                planned_at, owner = time.monotonic(), m
+                planned_at, owner = time.monotonic(), who
                 took = f"({self.brain.ms.get('plan', 0) / 1000:.1f} s)"
                 if out:
                     m.plan = out
@@ -542,8 +559,17 @@ class Coach:
 
     def next_hero(self):
         """Ctrl+Alt+N: the player says we picked the wrong hero."""
+        before = self.match.me
         hero = self.match.next_hero()
-        step("STATE", f"you said you are {self.kb.name(hero)}" if hero else "no heroes recognised yet to choose from")
+        if not hero:
+            step("STATE", "no heroes recognised yet to choose from")
+            return
+        if hero == before:
+            step("STATE", f"still {self.kb.name(hero)}: Dota itself says so, or no other hero is recognised yet")
+            return
+        step("STATE", f"you said you are {self.kb.name(hero)}")
+        self.hero_told = self.hero_logged = hero
+        self.hero_at, self.recap, self.calls_at = time.monotonic(), None, 0.0
         self.ask_plan("the player corrected their hero")
 
     def names(self, heroes):
@@ -587,7 +613,8 @@ class Coach:
             "you": self.kb.name(m.me) if m.me else "",
             "known": sum(map(bool, m.heroes)),
             "problem": self.problem,
-            "exact": m.own is not None,
+            "exact": m.own is not None and not m.everyone,  # in a replay, whom to coach is still a guess
+            "new_hero": time.monotonic() - self.hero_at < 45,
             "words": (self.names(m.team()), self.names(m.team(False)), self.item_names),  # to colour them
             "ms": dict(self.brain.ms),
             "look_ms": self.look_ms,

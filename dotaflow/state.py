@@ -39,6 +39,7 @@ class Match:
         self.exact_sides, self.everyone, self.paused = set(), False, False
         self.me_votes, self.name_read = Counter(), None
         self.me_override = None
+        self.on_hud, self._hud_used = None, None  # the hero selected on screen, and the one at the last correction
         self.map_side = None
         self.standing = {s: set(t) for s, t in TOWERS.items()}
         self._tower_up, self._tower_gone, self.towers_known = set(), {}, False
@@ -115,14 +116,17 @@ class Match:
                 step("STATE", f"{self.kb.name(self.me)} must be the unrecognised portrait in slot {gaps[0] + 1}")
 
     def next_hero(self):
-        """The player corrects us: step through the heroes in this match."""
+        """The player corrects us: take the hero they just clicked on, or else step to the next one in this match."""
         with self.lock:
-            options = [h for h in self.heroes if h]
-            if options:
+            if self.own and not self.everyone:
+                return self.me  # Dota itself told us: nothing to correct
+            named = [*self.heroes, *self.roster["Radiant"], *self.roster["Dire"]]
+            options = list(dict.fromkeys(h for h in named if h))
+            clicked = self.on_hud if self.on_hud not in (self.me, self._hud_used) else None
+            self._hud_used = self.on_hud  # pressing again without another click means: not this one either
+            if clicked or options:
                 i = options.index(self.me) + 1 if self.me in options else 0
-                if self.me_fed and not self.everyone:
-                    return self.me_fed  # Dota itself told us: nothing to correct
-                self.me_override = options[i % len(options)]
+                self.me_override = clicked or options[i % len(options)]
                 self.me_fed = None
                 self.plan = None
                 self.calls.clear()
@@ -149,6 +153,8 @@ class Match:
         """Merge what Dota sent. It is exact, so it wins over the screen for everything it covers."""
         with self.lock:
             p, joined = self._followed(s), s.spectating and not self.everyone
+            if s.spectating:
+                self.on_hud = next((x.hero for x in s.players.values() if x.selected), self.on_hud)
             self.paused, self.everyone = s.paused, s.spectating
             if s.clock is not None:
                 self._clock = (s.clock, s.at)
@@ -333,7 +339,7 @@ class Match:
             hero = r.get("hero")
             # A special portrait (arcana, persona) can hide our own hero in the top bar. Trust the printed name then.
             if hero and (hero in self.heroes or None in self.heroes):
-                before = self.me
+                before, self.on_hud = self.me, hero
                 self.me_votes[hero] += 1
                 if before and self.me != before:
                     self.plan = None  # it was made for the wrong hero
